@@ -1,30 +1,37 @@
-# Ma trận Vai trò × Quyền mặc định
+# Ma trận Vai trò × Quyền (Smart Facility AI)
 
-Nguồn dữ liệu chuẩn trong mã nguồn: [`src/lib/permissions.ts`](../src/lib/permissions.ts).
+Danh sách quyền được định nghĩa duy nhất tại [permissions.ts](file:///d:/1_Tran%20Van%20Long/NCKH/Smart%20Facility%20AI/src/lib/permissions.ts). Seed chạy lại chỉ bổ sung quyền mới chưa từng seed, không ghi đè tùy chỉnh của quản trị viên.
 
-| Mã quyền | Module | Quản trị viên (`ADMIN`) | Quản lý CSVC (`FACILITY_MANAGER`) | Kỹ thuật viên (`TECHNICIAN`) | Giảng viên (`LECTURER`) | Sinh viên (`STUDENT`) |
+| Mã quyền | Mô-đun | ADMIN | FACILITY_MANAGER | TECHNICIAN | LECTURER | STUDENT |
 | --- | --- | :---: | :---: | :---: | :---: | :---: |
-| `location.read` | `locations` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `location.manage` | `locations` | ✓ | ✓ | — | — | — |
-| `asset.read` | `assets` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `asset.manage` | `assets` | ✓ | ✓ | ✓ | — | — |
-| `asset.move` | `assets` | ✓ | ✓ | ✓ | — | — |
-| `catalog.manage` | `catalog` | ✓ | ✓ | — | — | — |
-| `role.manage` | `auth` | ✓ | — | — | — | — |
-| `user.manage` | `auth` | ✓ | ✓ | — | — | — |
-| `scope.manage` | `auth` | ✓ | ✓ | — | — | — |
-| `audit.read` | `audit` | ✓ | ✓ | — | — | — |
-| `qr.manage` | `qr` | ✓ | ✓ | — | — | — |
-| `fault.report` | `maintenance` | ✓ | ✓ | — | ✓ | — |
-| `fault.read` | `maintenance` | ✓ | ✓ | ✓ | ✓ | — |
-| `fault.manage` | `maintenance` | ✓ | ✓ | ✓ | — | — |
-| `inventory.read` | `inventory` | ✓ | ✓ | ✓ | — | — |
-| `inventory.perform` | `inventory` | ✓ | ✓ | ✓ | — | — |
-| `inventory.manage` | `inventory` | ✓ | ✓ | — | — | — |
-| `notification.read` | `notifications` | ✓ | ✓ | — | — | — |
-
-## Nguyên tắc áp dụng
-- Mọi vai trò mặc định đều có `is_system = true`, không cho phép xóa cứng.
-- Quyền chỉ có hiệu lực trên nhánh vị trí được gán trong `user_scopes` (hoặc toàn tổ chức khi `location_id IS NULL`), không gộp chéo giữa các cặp vai trò × phạm vi.
-- Người gán quyền (`scope.manage`) chỉ được gán trong phạm vi mình quản lý và không được gán vai trò có quyền vượt quá tập quyền của chính mình.
-- Khi bổ sung quyền mới ở các giai đoạn sau, `seed-base` chỉ bổ sung quyền mới chưa từng seed, không ghi đè quyền quản trị viên đã chủ động gỡ.
+| `location.read` | locations | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `location.manage` | locations | ✓ | ✓ | — | — | — |
+| `asset.read` | assets | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `asset.manage` | assets | ✓ | ✓ | ✓ | — | — |
+| `asset.move` | assets | ✓ | ✓ | ✓ | — | — |
+| `catalog.manage` | catalog | ✓ | ✓ | — | — | — |
+| `role.manage` | auth | ✓ | — | — | — | — |
+| `user.manage` | auth | ✓ | ✓ | — | — | — |
+| `scope.manage` | auth | ✓ | ✓ | — | — | — |
+| `audit.read` | audit | ✓ | ✓ | — | — | — |
+| `qr.manage` | qr | ✓ | ✓ | — | — | — |
+| `fault.report` | maintenance | ✓ | ✓ | — | ✓ | — |
+| `fault.read` | maintenance | ✓ | ✓ | ✓ | ✓ | — |
+| `fault.manage` | maintenance | ✓ | ✓ | ✓ | — | — |
+| `inventory.read` | inventory | ✓ | ✓ | ✓ | — | — |
+| `inventory.perform` | inventory | ✓ | ✓ | ✓ | — | — |
+| `inventory.manage` | inventory | ✓ | ✓ | — | — | — |
+| `notification.read` | notifications | ✓ | ✓ | — | — | — |
+| `ticket.read` | tickets | ✓ | ✓ | ✓ | ✓ | — |
+| `ticket.create` | tickets | ✓ | ✓ | — | — | — |
+| `ticket.assign` | tickets | ✓ | ✓ | — | — | — |
+| `ticket.work` | tickets | ✓ | ✓ | ✓ | — | — |
+| `ticket.accept` | tickets | ✓ | ✓ | — | — | — |
+| `ticket.cost.manage` | tickets | ✓ | ✓ | ✓ | — | — |
+| `supplier.manage` | tickets | ✓ | ✓ | — | — | — |
+| `allocation.read` | allocations | ✓ | ✓ | ✓ | ✓ | — |
+| `allocation.manage` | allocations | ✓ | ✓ | — | — | — |
+| `allocation.request` | allocations | ✓ | ✓ | — | ✓ | — |
+| `allocation.approve` | allocations | ✓ | ✓ | — | — | — |
+| `party.manage` | allocations | ✓ | ✓ | — | — | — |
+| `timetable.import` | imports | ✓ | ✓ | — | — | — |

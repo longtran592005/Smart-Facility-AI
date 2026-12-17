@@ -24,6 +24,7 @@
     "tickets": "Phiếu sửa chữa",
     "allocations": "Lịch phân phòng",
     "roomRequests": "Đề nghị mượn phòng",
+    "imports": "Import / Export",
     "inventory": "Kiểm kê tài sản",
     "qrPrint": "In tem QR",
     "scan": "Quét mã QR",
@@ -529,6 +530,23 @@
     "purposesTitle": "Mục đích sử dụng phòng",
     "capacityLabel": "Sức chứa (người)",
     "capacityPlaceholder": "Chưa khảo sát"
+  },
+  "imports": {
+    "title": "Import / Export Excel & CSV",
+    "description": "Nhập thời khóa biểu, sổ kiểm kê tài sản từ Excel/CSV (tối đa 2MB, 3000 dòng) và xuất báo cáo CSV.",
+    "typeLabel": "Loại dữ liệu import",
+    "typeTimetable": "Thời khóa biểu (Lịch phân phòng lặp)",
+    "typeAssets": "Sổ kiểm kê tài sản",
+    "uploadButton": "Tải lên & Xem trước",
+    "applyButton": "Xác nhận áp dụng",
+    "skipConflicts": "Bỏ qua dòng bị trùng lịch",
+    "downloadTemplate": "Tải tệp mẫu CSV",
+    "exportTitle": "Xuất dữ liệu CSV (UTF-8 cho Excel)",
+    "exportAssets": "Xuất tài sản",
+    "exportFaults": "Xuất báo hỏng",
+    "exportTickets": "Xuất phiếu sửa chữa",
+    "exportAllocations": "Xuất lịch phân phòng",
+    "alreadyApplied": "Tệp này đã được áp dụng trước đó (chống trùng lặp)."
   },
   "qr": {
     "title": "Quản lý & In tem QR",

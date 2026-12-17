@@ -84,6 +84,17 @@ enum AllocationAssetStatus {
   RETURNED
 }
 
+enum ImportBatchType {
+  TIMETABLE
+  ASSETS
+}
+
+enum ImportBatchStatus {
+  PREVIEW
+  APPLIED
+  FAILED
+}
+
 model Organization {
   id        String   @id @default(cuid())
   code      String   @unique
@@ -136,6 +147,7 @@ model Organization {
   roomAllocations   RoomAllocation[]
   roomRequests      RoomRequest[]
   allocationAssets  AllocationAsset[]
+  importBatches     ImportBatch[]
   assetGroupMembers AssetGroupMember[]
 
   @@map("organizations")
@@ -199,6 +211,7 @@ model User {
   createdSeries        AllocationSeries[]
   submittedRoomRequests RoomRequest[]   @relation("RoomRequestRequester")
   decidedRoomRequests  RoomRequest[]    @relation("RoomRequestDecider")
+  importBatches        ImportBatch[]
 
   @@index([organizationId])
   @@index([departmentId])
@@ -1293,4 +1306,26 @@ model AllocationAsset {
   @@unique([allocationId, assetId])
   @@index([organizationId, assetId, startsAt, endsAt])
   @@map("allocation_assets")
+}
+
+model ImportBatch {
+  id            String            @id @default(cuid())
+  organizationId String           @map("organization_id")
+  type          ImportBatchType
+  status        ImportBatchStatus @default(PREVIEW)
+  createdById   String            @map("created_by")
+  filename      String
+  contentHash   String            @map("content_hash")
+  stats         Json              @default("{}")
+  columnMapping Json?             @map("column_mapping")
+  previewData   Json?             @map("preview_data")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  appliedAt     DateTime?         @map("applied_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation(fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([organizationId, type, contentHash])
+  @@index([organizationId, createdAt])
+  @@map("import_batches")
 }

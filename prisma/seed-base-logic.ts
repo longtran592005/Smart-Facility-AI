@@ -1,0 +1,414 @@
+import { ENTITY_TYPE } from "../src/lib/constants";
+import { SYSTEM_PERMISSIONS, SYSTEM_ROLES } from "../src/lib/permissions";
+
+export interface SeedBaseConfig {
+  adminEmail: string;
+  adminPassword: string;
+  adminName: string;
+}
+
+export interface SeedBaseCounts {
+  organizations: number;
+  permissions: number;
+  roles: number;
+  rolePermissions: number;
+  locationTypes: number;
+  roomTypes: number;
+  systemStatuses: number;
+  assetCategories: number;
+  users: number;
+  accounts: number;
+  userScopes: number;
+  auditLogs: number;
+}
+
+export interface SeedBaseStore {
+  upsertOrganization(data: { code: string; name: string }): Promise<{ id: string }>;
+  upsertPermission(data: {
+    code: string;
+    module: string;
+    name: string;
+    description: string;
+  }): Promise<{ id: string; code: string }>;
+  upsertRole(data: {
+    organizationId: string;
+    code: string;
+    name: string;
+    description: string;
+    isSystem: boolean;
+  }): Promise<{ id: string; code: string }>;
+  upsertRolePermission(data: {
+    organizationId: string;
+    roleId: string;
+    permissionId: string;
+  }): Promise<void>;
+  upsertLocationType(data: {
+    organizationId: string;
+    code: string;
+    name: string;
+    levelOrder: number;
+  }): Promise<void>;
+  upsertRoomType(data: {
+    organizationId: string;
+    code: string;
+    name: string;
+    defaultCapacity: number | null;
+  }): Promise<void>;
+  upsertSystemStatus(data: {
+    organizationId: string;
+    entityType: string;
+    code: string;
+    name: string;
+    color: string;
+    sortOrder: number;
+    isDefault: boolean;
+    hidesFromScope: boolean;
+  }): Promise<void>;
+  upsertAssetCategory(data: {
+    organizationId: string;
+    code: string;
+    name: string;
+    trackingMode: "SERIALIZED" | "BULK";
+    codePattern: string | null;
+    attributeSchema: Array<{
+      key: string;
+      label: string;
+      type: "text" | "number" | "date" | "select";
+      required: boolean;
+      options?: string[];
+    }>;
+  }): Promise<void>;
+  findUserByEmail(email: string): Promise<{ id: string } | null>;
+  createAdminUserWithAccount(data: {
+    organizationId: string;
+    email: string;
+    name: string;
+    hashedPassword: string;
+  }): Promise<{ id: string }>;
+  ensureOrgWideUserScope(data: {
+    organizationId: string;
+    userId: string;
+    roleId: string;
+  }): Promise<void>;
+  hasSeedBaseAuditLog(organizationId: string): Promise<boolean>;
+  createSeedBaseAuditLog(data: {
+    organizationId: string;
+    summary: Record<string, unknown>;
+  }): Promise<void>;
+  getCounts(): Promise<SeedBaseCounts>;
+}
+
+export const BASE_LOCATION_TYPES = [
+  { code: "ORGANIZATION", name: "Tổ chức", levelOrder: 1 },
+  { code: "CAMPUS", name: "Cơ sở", levelOrder: 2 },
+  { code: "BUILDING", name: "Tòa nhà", levelOrder: 3 },
+  { code: "FLOOR", name: "Tầng", levelOrder: 4 },
+  { code: "ROOM", name: "Phòng", levelOrder: 5 },
+  { code: "ZONE", name: "Khu vực", levelOrder: 6 },
+] as const;
+
+export const BASE_ROOM_TYPES = [
+  { code: "CLASSROOM", name: "Phòng học", defaultCapacity: null },
+  { code: "COMPUTER_LAB", name: "Phòng máy tính", defaultCapacity: null },
+  { code: "MEETING_ROOM", name: "Phòng họp", defaultCapacity: null },
+  { code: "CONFERENCE_HALL", name: "Phòng hội thảo", defaultCapacity: null },
+  { code: "OFFICE", name: "Văn phòng", defaultCapacity: null },
+  { code: "LIBRARY", name: "Thư viện", defaultCapacity: null },
+  { code: "STORAGE", name: "Kho", defaultCapacity: null },
+  { code: "OTHER", name: "Khác", defaultCapacity: null },
+] as const;
+
+export const BASE_SYSTEM_STATUSES = [
+  {
+    entityType: ENTITY_TYPE.LOCATION,
+    code: "ACTIVE",
+    name: "Hoạt động",
+    color: "#16a34a",
+    sortOrder: 1,
+    isDefault: true,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.LOCATION,
+    code: "UNDER_REPAIR",
+    name: "Đang sửa",
+    color: "#d97706",
+    sortOrder: 2,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.LOCATION,
+    code: "CLOSED",
+    name: "Đóng cửa",
+    color: "#64748b",
+    sortOrder: 3,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.LOCATION,
+    code: "HIDDEN",
+    name: "Ẩn",
+    color: "#94a3b8",
+    sortOrder: 4,
+    isDefault: false,
+    hidesFromScope: true,
+  },
+  {
+    entityType: ENTITY_TYPE.ASSET,
+    code: "ACTIVE",
+    name: "Hoạt động",
+    color: "#16a34a",
+    sortOrder: 1,
+    isDefault: true,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.ASSET,
+    code: "FAULTY",
+    name: "Hỏng",
+    color: "#dc2626",
+    sortOrder: 2,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.ASSET,
+    code: "UNDER_REPAIR",
+    name: "Đang sửa",
+    color: "#d97706",
+    sortOrder: 3,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.ASSET,
+    code: "DISPOSED",
+    name: "Thanh lý",
+    color: "#64748b",
+    sortOrder: 4,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.ASSET,
+    code: "LOST",
+    name: "Thất lạc",
+    color: "#7c3aed",
+    sortOrder: 5,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+] as const;
+
+export const BASE_ASSET_CATEGORIES: Array<{
+  code: string;
+  name: string;
+  trackingMode: "SERIALIZED" | "BULK";
+  codePattern: string | null;
+  attributeSchema: Array<{
+    key: string;
+    label: string;
+    type: "text" | "number" | "date" | "select";
+    required: boolean;
+  }>;
+}> = [
+  {
+    code: "PC",
+    name: "Máy tính",
+    trackingMode: "SERIALIZED",
+    codePattern: "{ROOM}-M{N}",
+    attributeSchema: [
+      { key: "cpu", label: "CPU", type: "text", required: false },
+      { key: "ram", label: "RAM", type: "text", required: false },
+      { key: "storage", label: "Ổ cứng", type: "text", required: false },
+      { key: "os", label: "Hệ điều hành", type: "text", required: false },
+    ],
+  },
+  {
+    code: "PROJECTOR",
+    name: "Máy chiếu",
+    trackingMode: "SERIALIZED",
+    codePattern: "{ROOM}-MC{N}",
+    attributeSchema: [
+      { key: "brightness_lumens", label: "Độ sáng (ANSI lumens)", type: "number", required: false },
+      { key: "lamp_hours", label: "Giờ sử dụng bóng đèn", type: "number", required: false },
+    ],
+  },
+  {
+    code: "AIR_CONDITIONER",
+    name: "Điều hòa",
+    trackingMode: "SERIALIZED",
+    codePattern: "{ROOM}-DH{N}",
+    attributeSchema: [
+      { key: "capacity_btu", label: "Công suất (BTU)", type: "number", required: false },
+    ],
+  },
+  {
+    code: "SPEAKER",
+    name: "Loa",
+    trackingMode: "SERIALIZED",
+    codePattern: "{ROOM}-LOA{N}",
+    attributeSchema: [],
+  },
+  {
+    code: "MICROPHONE",
+    name: "Micro",
+    trackingMode: "SERIALIZED",
+    codePattern: "{ROOM}-MIC{N}",
+    attributeSchema: [],
+  },
+  {
+    code: "AMPLIFIER",
+    name: "Amply",
+    trackingMode: "SERIALIZED",
+    codePattern: "{ROOM}-AMP{N}",
+    attributeSchema: [],
+  },
+  {
+    code: "PRINTER",
+    name: "Máy in",
+    trackingMode: "SERIALIZED",
+    codePattern: "{ROOM}-IN{N}",
+    attributeSchema: [],
+  },
+  {
+    code: "NETWORK_SWITCH",
+    name: "Switch mạng",
+    trackingMode: "SERIALIZED",
+    codePattern: "{ROOM}-SW{N}",
+    attributeSchema: [],
+  },
+  { code: "DESK", name: "Bàn", trackingMode: "BULK", codePattern: null, attributeSchema: [] },
+  { code: "CHAIR", name: "Ghế", trackingMode: "BULK", codePattern: null, attributeSchema: [] },
+  { code: "BOARD", name: "Bảng", trackingMode: "BULK", codePattern: null, attributeSchema: [] },
+  { code: "FAN", name: "Quạt", trackingMode: "BULK", codePattern: null, attributeSchema: [] },
+  { code: "LIGHT", name: "Đèn", trackingMode: "BULK", codePattern: null, attributeSchema: [] },
+];
+
+export async function runBaseSeed(
+  store: SeedBaseStore,
+  config: SeedBaseConfig,
+  hashPasswordFn: (password: string) => Promise<string>
+): Promise<SeedBaseCounts> {
+  if (!config.adminEmail.trim() || !config.adminPassword.trim()) {
+    throw new Error(
+      "Thiếu biến môi trường SEED_ADMIN_EMAIL hoặc SEED_ADMIN_PASSWORD để tạo tài khoản quản trị."
+    );
+  }
+
+  // 1. Organization
+  const org = await store.upsertOrganization({
+    code: "tdhtb",
+    name: "Trường Đại học Thái Bình",
+  });
+
+  // 2. Permissions
+  const permIdByCode = new Map<string, string>();
+  for (const perm of SYSTEM_PERMISSIONS) {
+    const saved = await store.upsertPermission(perm);
+    permIdByCode.set(saved.code, saved.id);
+  }
+
+  // 3. Roles & RolePermissions
+  const roleIdByCode = new Map<string, string>();
+  for (const roleDef of SYSTEM_ROLES) {
+    const role = await store.upsertRole({
+      organizationId: org.id,
+      code: roleDef.code,
+      name: roleDef.name,
+      description: roleDef.description,
+      isSystem: true,
+    });
+    roleIdByCode.set(role.code, role.id);
+
+    for (const permCode of roleDef.permissions) {
+      const permissionId = permIdByCode.get(permCode);
+      if (permissionId) {
+        await store.upsertRolePermission({
+          organizationId: org.id,
+          roleId: role.id,
+          permissionId,
+        });
+      }
+    }
+  }
+
+  // 4. LocationTypes
+  for (const lt of BASE_LOCATION_TYPES) {
+    await store.upsertLocationType({
+      organizationId: org.id,
+      code: lt.code,
+      name: lt.name,
+      levelOrder: lt.levelOrder,
+    });
+  }
+
+  // 5. RoomTypes
+  for (const rt of BASE_ROOM_TYPES) {
+    await store.upsertRoomType({
+      organizationId: org.id,
+      code: rt.code,
+      name: rt.name,
+      defaultCapacity: rt.defaultCapacity,
+    });
+  }
+
+  // 6. SystemStatuses
+  for (const st of BASE_SYSTEM_STATUSES) {
+    await store.upsertSystemStatus({
+      organizationId: org.id,
+      ...st,
+    });
+  }
+
+  // 7. AssetCategories
+  for (const cat of BASE_ASSET_CATEGORIES) {
+    await store.upsertAssetCategory({
+      organizationId: org.id,
+      ...cat,
+    });
+  }
+
+  // 8. Admin user (chỉ tạo mới nếu chưa tồn tại; không ghi đè mật khẩu cũ khi chạy lại)
+  const existingAdmin = await store.findUserByEmail(config.adminEmail.trim());
+  const adminUser = existingAdmin
+    ? existingAdmin
+    : await store.createAdminUserWithAccount({
+        organizationId: org.id,
+        email: config.adminEmail.trim(),
+        name: config.adminName.trim() || "Quản trị viên Hệ thống",
+        hashedPassword: await hashPasswordFn(config.adminPassword),
+      });
+
+  const adminRoleId = roleIdByCode.get("ADMIN");
+  if (!adminRoleId) {
+    throw new Error("Không tìm thấy vai trò ADMIN sau khi seed.");
+  }
+
+  await store.ensureOrgWideUserScope({
+    organizationId: org.id,
+    userId: adminUser.id,
+    roleId: adminRoleId,
+  });
+
+  // 9. Audit log (ghi 1 bản ghi khởi tạo nền để chạy lại giữ nguyên số bản ghi)
+  const hasLog = await store.hasSeedBaseAuditLog(org.id);
+  if (!hasLog) {
+    await store.createSeedBaseAuditLog({
+      organizationId: org.id,
+      summary: {
+        organizationCode: "tdhtb",
+        permissions: SYSTEM_PERMISSIONS.length,
+        roles: SYSTEM_ROLES.length,
+        locationTypes: BASE_LOCATION_TYPES.length,
+        roomTypes: BASE_ROOM_TYPES.length,
+        systemStatuses: BASE_SYSTEM_STATUSES.length,
+        assetCategories: BASE_ASSET_CATEGORIES.length,
+      },
+    });
+  }
+
+  return store.getCounts();
+}

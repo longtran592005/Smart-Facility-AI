@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { describe, expect, it } from "vitest";
+import { ENTITY_TYPE } from "@/lib/constants";
 import {
   can,
   getAccessibleLocationsForSelector,
@@ -135,7 +136,7 @@ function createMemoryStore(
         .filter(
           (s) =>
             s.organizationId === organizationId &&
-            s.entityType === "LOCATION" &&
+            s.entityType === ENTITY_TYPE.LOCATION &&
             s.hidesFromScope &&
             s.isActive
         )
@@ -176,21 +177,21 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
   const systemStatuses: TestSystemStatus[] = [
     {
       organizationId: ORG_TB,
-      entityType: "LOCATION",
+      entityType: ENTITY_TYPE.LOCATION,
       code: "ACTIVE",
       hidesFromScope: false,
       isActive: true,
     },
     {
       organizationId: ORG_TB,
-      entityType: "LOCATION",
+      entityType: ENTITY_TYPE.LOCATION,
       code: "HIDDEN",
       hidesFromScope: true,
       isActive: true,
     },
     {
       organizationId: ORG_TB,
-      entityType: "LOCATION",
+      entityType: ENTITY_TYPE.LOCATION,
       code: "CUSTOM_ARCHIVED",
       hidesFromScope: true,
       isActive: true,
@@ -522,7 +523,7 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
       ...systemStatuses,
       {
         organizationId: ORG_TB,
-        entityType: "ASSET",
+        entityType: ENTITY_TYPE.ASSET,
         code: "INACTIVE",
         hidesFromScope: true,
         isActive: true,

@@ -1,5 +1,6 @@
 import { cache } from "react";
 import type { Prisma } from "@prisma/client";
+import { ENTITY_TYPE } from "@/lib/constants";
 import { prisma } from "@/lib/db";
 
 export const LOCATION_MANAGE_PERMISSION = "location.manage";
@@ -104,7 +105,7 @@ const prismaScopeStore: AuthScopeStore = {
     const rows = await prisma.systemStatus.findMany({
       where: {
         organizationId,
-        entityType: "LOCATION",
+        entityType: ENTITY_TYPE.LOCATION,
         hidesFromScope: true,
         isActive: true,
       },

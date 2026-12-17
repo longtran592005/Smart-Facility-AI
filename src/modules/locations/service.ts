@@ -315,6 +315,8 @@ export interface ReparentStore {
 }
 
 export interface ReparentTx {
+  acquireOrgLock(organizationId: string): Promise<void>;
+  getMinLocationLevelOrder(organizationId: string): Promise<number>;
   findLocation(id: string): Promise<ReparentNodeRecord | null>;
   findSiblingByCode(
     organizationId: string,
@@ -338,6 +340,16 @@ const prismaReparentStore: ReparentStore = {
   runInTransaction(fn) {
     return prisma.$transaction(async (tx) => {
       const adapter: ReparentTx = {
+        async acquireOrgLock(organizationId) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`reparent:${organizationId}`}))`;
+        },
+        async getMinLocationLevelOrder(organizationId) {
+          const agg = await tx.locationType.aggregate({
+            where: { organizationId, isActive: true },
+            _min: { levelOrder: true },
+          });
+          return agg._min.levelOrder ?? 1;
+        },
         async findLocation(id) {
           const row = await tx.location.findUnique({
             where: { id },
@@ -419,6 +431,9 @@ export async function reparentLocation(
   const store = deps?.reparentStore ?? prismaReparentStore;
 
   return store.runInTransaction(async (tx) => {
+    // Khóa tư vấn theo tổ chức để tuần tự hóa thao tác reparent, tránh deadlock và vòng lặp cây
+    await tx.acquireOrgLock(user.organizationId);
+
     const node = await tx.findLocation(input.locationId);
     if (!node || node.organizationId !== user.organizationId) {
       throw new Error("Vị trí cần chuyển không tồn tại trong tổ chức.");
@@ -429,7 +444,13 @@ export async function reparentLocation(
     }
 
     let newParentPath: string | null = null;
-    if (input.newParentId !== null) {
+    if (input.newParentId === null) {
+      const minLevelOrder = await tx.getMinLocationLevelOrder(user.organizationId);
+      // Chỉ cho phép các loại vị trí cấp gốc (Tổ chức hoặc Cơ sở: levelOrder <= min + 1) nằm ở gốc
+      if (node.levelOrder > minLevelOrder + 1) {
+        throw new Error("Loại vị trí này không được phép đặt ở cấp gốc.");
+      }
+    } else {
       const newParent = await tx.findLocation(input.newParentId);
       if (!newParent || newParent.organizationId !== user.organizationId) {
         throw new Error("Vị trí cha mới không tồn tại trong cùng tổ chức.");

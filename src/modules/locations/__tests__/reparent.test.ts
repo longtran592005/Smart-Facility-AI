@@ -64,6 +64,12 @@ function createReparentTestStores(initialLocations: MemLoc[], managerScopeLocId:
   const reparentStore: ReparentStore = {
     async runInTransaction(fn) {
       return fn({
+        async acquireOrgLock() {
+          // Bỏ qua advisory lock trong unit test bộ nhớ
+        },
+        async getMinLocationLevelOrder() {
+          return 1;
+        },
         async findLocation(id) {
           const l = locations.find((x) => x.id === id);
           return l
@@ -266,5 +272,32 @@ describe("Chuyển cha cây vị trí (reparentLocation)", () => {
         { authStore, reparentStore }
       )
     ).rejects.toThrow(/không có quyền/);
+  });
+
+  it("chuyển lên gốc (newParentId = null): kiểm tra quyền toàn tổ chức và level_order", async () => {
+    const userOrgWide: AuthUserContext = { id: "user_f", organizationId: ORG, isActive: true };
+    const { authStore: orgWideAuth, reparentStore: repStore } = createReparentTestStores(
+      seedLocations,
+      null
+    );
+    const { authStore: toaFAuth } = createReparentTestStores(seedLocations, "toa_f");
+
+    // Chỉ có phạm vi Tòa F (không có quyền toàn tổ chức) -> bị từ chối khi chuyển lên gốc
+    await expect(
+      reparentLocation(
+        userToaF,
+        { locationId: "t1", newParentId: null },
+        { authStore: toaFAuth, reparentStore: repStore }
+      )
+    ).rejects.toThrow(/không có quyền/);
+
+    // Có quyền toàn tổ chức nhưng loại vị trí là Tầng (levelOrder = 4 > min + 1) -> bị từ chối
+    await expect(
+      reparentLocation(
+        userOrgWide,
+        { locationId: "t1", newParentId: null },
+        { authStore: orgWideAuth, reparentStore: repStore }
+      )
+    ).rejects.toThrow(/không được phép đặt ở cấp gốc/);
   });
 });

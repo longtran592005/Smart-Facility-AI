@@ -33,6 +33,15 @@ function createAccessTestStore(): AuthScopeStore {
       path: "/ktx_a/",
       status: "ACTIVE",
     },
+    {
+      id: "tang_hidden",
+      organizationId: "org_tb",
+      parentId: "toa_f",
+      code: "T_AN",
+      name: "Tầng ẩn",
+      path: "/toa_f/tang_hidden/",
+      status: "HIDDEN",
+    },
   ];
 
   return {
@@ -76,6 +85,12 @@ function createAccessTestStore(): AuthScopeStore {
 describe("Kiểm tra bảo mật phân quyền (Chống leo thang, Quản trị viên cuối cùng, Cookie phạm vi)", () => {
   const mgrF: AuthUserContext = { id: "mgr_f", organizationId: "org_tb", isActive: true };
   const store = createAccessTestStore();
+  const sameOrgUserLookup = async (id: string) =>
+    id === "other_org_user"
+      ? { id, organizationId: "org_other" }
+      : id === "missing_user"
+        ? null
+        : { id, organizationId: "org_tb" };
 
   it("chống leo thang: người có scope.manage ở Tòa F không gán được vai trò ADMIN", async () => {
     await expect(
@@ -86,7 +101,7 @@ describe("Kiểm tra bảo mật phân quyền (Chống leo thang, Quản trị 
           targetLocationId: "tang_2",
           targetRolePermissions: SYSTEM_PERMISSIONS.map((p) => p.code),
         },
-        store
+        { authStore: store, findTargetUser: sameOrgUserLookup }
       )
     ).rejects.toThrow(/vượt quá quyền/);
   });
@@ -100,7 +115,7 @@ describe("Kiểm tra bảo mật phân quyền (Chống leo thang, Quản trị 
           targetLocationId: "ktx_a",
           targetRolePermissions: ["location.read"],
         },
-        store
+        { authStore: store, findTargetUser: sameOrgUserLookup }
       )
     ).rejects.toThrow(/không có quyền phân công/);
   });
@@ -114,9 +129,81 @@ describe("Kiểm tra bảo mật phân quyền (Chống leo thang, Quản trị 
           targetLocationId: "tang_2",
           targetRolePermissions: ["location.read"],
         },
-        store
+        { authStore: store, findTargetUser: sameOrgUserLookup }
       )
     ).rejects.toThrow(/chính mình/);
+  });
+
+  it("từ chối khi targetUser không tồn tại hoặc khác tổ chức, và từ chối node ẩn nếu thiếu location.manage", async () => {
+    await expect(
+      assertNoPrivilegeEscalation(
+        {
+          actor: mgrF,
+          targetUserId: "other_org_user",
+          targetLocationId: "tang_2",
+          targetRolePermissions: ["location.read"],
+        },
+        { authStore: store, findTargetUser: sameOrgUserLookup }
+      )
+    ).rejects.toThrow(/cùng tổ chức/);
+
+    await expect(
+      assertNoPrivilegeEscalation(
+        {
+          actor: mgrF,
+          targetUserId: "missing_user",
+          targetLocationId: "tang_2",
+          targetRolePermissions: ["location.read"],
+        },
+        { authStore: store, findTargetUser: sameOrgUserLookup }
+      )
+    ).rejects.toThrow(/cùng tổ chức/);
+
+    // Tạo actor chỉ có scope.manage (KHÔNG có location.manage) ở Tòa F -> bị từ chối khi gán vào node ẩn
+    const noLocManageStore: AuthScopeStore = {
+      ...store,
+      async findUserScopes(userId) {
+        if (userId !== "scope_only") return [];
+        return [
+          {
+            role: {
+              id: "r_scope_only",
+              code: "SCOPE_ONLY",
+              name: "Chỉ phân phạm vi",
+              rolePermissions: [
+                { permission: { code: "scope.manage" } },
+                { permission: { code: "location.read" } },
+              ],
+            },
+            location: {
+              id: "toa_f",
+              code: "TOA_F",
+              name: "Tòa F",
+              path: "/toa_f/",
+              status: "ACTIVE",
+              organizationId: "org_tb",
+            },
+          },
+        ];
+      },
+    };
+    const scopeOnlyActor: AuthUserContext = {
+      id: "scope_only",
+      organizationId: "org_tb",
+      isActive: true,
+    };
+
+    await expect(
+      assertNoPrivilegeEscalation(
+        {
+          actor: scopeOnlyActor,
+          targetUserId: "target_user",
+          targetLocationId: "tang_hidden",
+          targetRolePermissions: ["location.read"],
+        },
+        { authStore: noLocManageStore, findTargetUser: sameOrgUserLookup }
+      )
+    ).rejects.toThrow(/đang bị ẩn/);
   });
 
   it("chấp nhận gán vai trò có quyền nằm trong tập quyền của người gán tại Tòa F", async () => {
@@ -128,7 +215,7 @@ describe("Kiểm tra bảo mật phân quyền (Chống leo thang, Quản trị 
           targetLocationId: "tang_2",
           targetRolePermissions: ["location.read", "asset.read"],
         },
-        store
+        { authStore: store, findTargetUser: sameOrgUserLookup }
       )
     ).resolves.toBeUndefined();
   });

@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { hashPassword } from "better-auth/crypto";
 import { recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
@@ -23,47 +24,75 @@ export interface PrivilegeEscalationInput {
   targetRolePermissions: string[];
 }
 
+export interface EscalationCheckDeps {
+  authStore?: AuthScopeStore;
+  findTargetUser?: (
+    userId: string
+  ) => Promise<{ id: string; organizationId: string } | null>;
+}
+
 /**
  * Kiểm tra chống leo thang đặc quyền khi gán cặp (vai trò × phạm vi):
- * 1. Không cho phép người dùng tự nâng/gán quyền cho chính mình.
- * 2. Người gán phải có quyền `scope.manage` tại đúng phạm vi đích `targetLocationId`.
- * 3. Tập quyền của vai trò được gán không được vượt quá tập quyền của chính người gán tại phạm vi đích đó.
+ * 1. Kiểm tra người dùng đích tồn tại và thuộc cùng tổ chức với actor.
+ * 2. Không cho phép tự gán/nâng quyền cho chính mình.
+ * 3. Người gán phải có quyền `scope.manage` tại đúng phạm vi đích `targetLocationId`.
+ * 4. Nếu node đích đang bị ẩn (`hides_from_scope`), từ chối trừ khi actor có `location.manage`.
+ * 5. Tập quyền của vai trò được gán không được vượt quá tập quyền của actor tại phạm vi đích đó.
  */
 export async function assertNoPrivilegeEscalation(
   input: PrivilegeEscalationInput,
-  authStore?: AuthScopeStore
+  deps?: EscalationCheckDeps
 ): Promise<void> {
   const { actor, targetUserId, targetLocationId, targetRolePermissions } = input;
+  const authStore = deps?.authStore;
+
+  const targetUser = deps?.findTargetUser
+    ? await deps.findTargetUser(targetUserId)
+    : await prisma.user.findUnique({
+        where: { id: targetUserId },
+        select: { id: true, organizationId: true },
+      });
+
+  if (!targetUser || targetUser.organizationId !== actor.organizationId) {
+    throw new Error("Người dùng đích không tồn tại trong cùng tổ chức.");
+  }
 
   if (actor.id === targetUserId) {
     throw new Error("Không được tự gán hoặc nâng quyền cho chính mình.");
-  }
-
-  const canManageScope = await can(actor, "scope.manage", targetLocationId, authStore);
-  if (!canManageScope) {
-    throw new Error("Bạn không có quyền phân công phạm vi tại vị trí này.");
   }
 
   const actorScope = await getUserScope(actor, authStore);
   let targetLocationPath: string | null = null;
 
   if (targetLocationId !== null) {
-    if (authStore) {
-      const targetLoc = await authStore.findLocationById(targetLocationId);
-      if (!targetLoc || targetLoc.organizationId !== actor.organizationId) {
-        throw new Error("Phạm vi vị trí được chọn không hợp lệ.");
-      }
-      targetLocationPath = targetLoc.path;
-    } else {
-      const targetLoc = await prisma.location.findFirst({
-        where: { id: targetLocationId, organizationId: actor.organizationId },
-        select: { path: true },
-      });
-      if (!targetLoc) {
-        throw new Error("Phạm vi vị trí được chọn không hợp lệ.");
-      }
-      targetLocationPath = targetLoc.path;
+    const targetLoc = authStore
+      ? await authStore.findLocationById(targetLocationId)
+      : await prisma.location.findUnique({
+          where: { id: targetLocationId },
+          select: { id: true, organizationId: true, path: true, status: true },
+        });
+
+    if (!targetLoc || targetLoc.organizationId !== actor.organizationId) {
+      throw new Error("Phạm vi vị trí được chọn không tồn tại trong cùng tổ chức.");
     }
+
+    const isTargetHidden =
+      actorScope.hiddenStatusCodes.includes(targetLoc.status) ||
+      actorScope.hiddenBranchPaths.some((prefix) => targetLoc.path.startsWith(prefix));
+
+    if (isTargetHidden) {
+      const canManageHidden = await can(actor, "location.manage", targetLocationId, authStore);
+      if (!canManageHidden) {
+        throw new Error("Vị trí đích đang bị ẩn, bạn không có quyền quản lý vị trí này.");
+      }
+    }
+
+    targetLocationPath = targetLoc.path;
+  }
+
+  const canManageScope = await can(actor, "scope.manage", targetLocationId, authStore);
+  if (!canManageScope) {
+    throw new Error("Bạn không có quyền phân công phạm vi tại vị trí này.");
   }
 
   // Chỉ thu thập quyền từ các cặp của actor thực sự bao phủ targetLocationId
@@ -94,19 +123,34 @@ export interface LastAdminCheckStore {
   countOtherActiveOrgWideAdmins(organizationId: string, excludeUserId: string): Promise<number>;
 }
 
-const prismaLastAdminStore: LastAdminCheckStore = {
-  async countOtherActiveOrgWideAdmins(organizationId, excludeUserId) {
-    return prisma.userScope.count({
-      where: {
-        organizationId,
-        locationId: null,
-        userId: { not: excludeUserId },
-        role: { code: SYSTEM_ROLE_CODES.ADMIN },
-        user: { isActive: true },
-      },
-    });
-  },
-};
+export function createPrismaLastAdminStore(
+  db: Prisma.TransactionClient | typeof prisma = prisma
+): LastAdminCheckStore {
+  return {
+    async countOtherActiveOrgWideAdmins(organizationId: string, excludeUserId: string) {
+      return db.userScope.count({
+        where: {
+          organizationId,
+          locationId: null,
+          userId: { not: excludeUserId },
+          role: { code: SYSTEM_ROLE_CODES.ADMIN },
+          user: { isActive: true },
+        },
+      });
+    },
+  };
+}
+
+/**
+ * Khóa tư vấn theo tổ chức để tuần tự hóa các thao tác có thể làm giảm số lượng ADMIN,
+ * tránh tình trạng 2 quản trị viên vô hiệu hóa hoặc gỡ quyền lẫn nhau đồng thời.
+ */
+async function acquireAdminGuardLock(
+  tx: Prisma.TransactionClient,
+  organizationId: string
+): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`admin-guard:${organizationId}`}))`;
+}
 
 /**
  * Bảo vệ quản trị viên cuối cùng:
@@ -115,7 +159,7 @@ const prismaLastAdminStore: LastAdminCheckStore = {
 export async function assertNotLastAdmin(
   organizationId: string,
   targetUserId: string,
-  store: LastAdminCheckStore = prismaLastAdminStore
+  store: LastAdminCheckStore = createPrismaLastAdminStore()
 ): Promise<void> {
   const otherAdmins = await store.countOtherActiveOrgWideAdmins(organizationId, targetUserId);
   if (otherAdmins < 1) {
@@ -206,26 +250,28 @@ export async function updateRolePermissions(
     throw new Error("Bạn không có quyền sửa vai trò.");
   }
 
-  const role = await prisma.role.findFirst({
-    where: { id: input.roleId, organizationId: user.organizationId },
-    include: {
-      rolePermissions: { include: { permission: { select: { code: true } } } },
-    },
-  });
-
-  if (!role) {
-    throw new Error("Vai trò không tồn tại.");
-  }
-  if (role.isSystem) {
-    throw new Error("Không được chỉnh sửa hoặc xóa vai trò hệ thống.");
-  }
-
-  const permissions = await prisma.permission.findMany({
-    where: { code: { in: input.permissionCodes } },
-    select: { id: true, code: true },
-  });
-
   return prisma.$transaction(async (tx) => {
+    await acquireAdminGuardLock(tx, user.organizationId);
+
+    const role = await tx.role.findFirst({
+      where: { id: input.roleId, organizationId: user.organizationId },
+      include: {
+        rolePermissions: { include: { permission: { select: { code: true } } } },
+      },
+    });
+
+    if (!role) {
+      throw new Error("Vai trò không tồn tại.");
+    }
+    if (role.isSystem || role.code === SYSTEM_ROLE_CODES.ADMIN) {
+      throw new Error("Không được chỉnh sửa hoặc xóa vai trò hệ thống.");
+    }
+
+    const permissions = await tx.permission.findMany({
+      where: { code: { in: input.permissionCodes } },
+      select: { id: true, code: true },
+    });
+
     const updated = await tx.role.update({
       where: { id: role.id },
       data: {
@@ -410,28 +456,34 @@ export async function setUserActive(
     throw new Error("Không thể tự vô hiệu hóa tài khoản của chính mình.");
   }
 
-  const target = await prisma.user.findFirst({
-    where: { id: targetUserId, organizationId: user.organizationId },
-    include: {
-      userScopes: {
-        include: { role: { select: { code: true } } },
-      },
-    },
-  });
-  if (!target) {
-    throw new Error("Người dùng không tồn tại.");
-  }
-
-  if (!isActive) {
-    const hasOrgWideAdmin = target.userScopes.some(
-      (s) => s.locationId === null && s.role.code === SYSTEM_ROLE_CODES.ADMIN
-    );
-    if (hasOrgWideAdmin) {
-      await assertNotLastAdmin(user.organizationId, target.id);
-    }
-  }
-
   const updated = await prisma.$transaction(async (tx) => {
+    await acquireAdminGuardLock(tx, user.organizationId);
+
+    const target = await tx.user.findFirst({
+      where: { id: targetUserId, organizationId: user.organizationId },
+      include: {
+        userScopes: {
+          include: { role: { select: { code: true } } },
+        },
+      },
+    });
+    if (!target) {
+      throw new Error("Người dùng không tồn tại.");
+    }
+
+    if (!isActive) {
+      const hasOrgWideAdmin = target.userScopes.some(
+        (s) => s.locationId === null && s.role.code === SYSTEM_ROLE_CODES.ADMIN
+      );
+      if (hasOrgWideAdmin) {
+        await assertNotLastAdmin(
+          user.organizationId,
+          target.id,
+          createPrismaLastAdminStore(tx)
+        );
+      }
+    }
+
     const res = await tx.user.update({
       where: { id: target.id },
       data: { isActive },
@@ -454,31 +506,25 @@ export async function setUserActive(
     return res;
   });
 
-  await getUserScopeFresh({ id: target.id, organizationId: user.organizationId, isActive });
+  await getUserScopeFresh({ id: targetUserId, organizationId: user.organizationId, isActive });
   return updated;
 }
 
 export async function assignUserScope(user: AuthUserContext, input: AssignUserScopeInput) {
-  const [targetUser, targetRole] = await Promise.all([
-    prisma.user.findFirst({
-      where: { id: input.userId, organizationId: user.organizationId },
-      select: { id: true },
-    }),
-    prisma.role.findFirst({
-      where: { id: input.roleId, organizationId: user.organizationId },
-      include: {
-        rolePermissions: { include: { permission: { select: { code: true } } } },
-      },
-    }),
-  ]);
+  const targetRole = await prisma.role.findFirst({
+    where: { id: input.roleId, organizationId: user.organizationId },
+    include: {
+      rolePermissions: { include: { permission: { select: { code: true } } } },
+    },
+  });
 
-  if (!targetUser || !targetRole) {
-    throw new Error("Người dùng hoặc vai trò không tồn tại trong tổ chức.");
+  if (!targetRole) {
+    throw new Error("Vai trò không tồn tại trong tổ chức.");
   }
 
   await assertNoPrivilegeEscalation({
     actor: user,
-    targetUserId: targetUser.id,
+    targetUserId: input.userId,
     targetLocationId: input.locationId,
     targetRolePermissions: targetRole.rolePermissions.map((rp) => rp.permission.code),
   });
@@ -486,7 +532,7 @@ export async function assignUserScope(user: AuthUserContext, input: AssignUserSc
   const duplicate = await prisma.userScope.findFirst({
     where: {
       organizationId: user.organizationId,
-      userId: targetUser.id,
+      userId: input.userId,
       roleId: targetRole.id,
       locationId: input.locationId,
     },
@@ -500,7 +546,7 @@ export async function assignUserScope(user: AuthUserContext, input: AssignUserSc
     const scope = await tx.userScope.create({
       data: {
         organizationId: user.organizationId,
-        userId: targetUser.id,
+        userId: input.userId,
         roleId: targetRole.id,
         locationId: input.locationId,
       },
@@ -525,6 +571,81 @@ export async function assignUserScope(user: AuthUserContext, input: AssignUserSc
   return created;
 }
 
+export async function changeUserScopeRole(
+  user: AuthUserContext,
+  scopeId: string,
+  newRoleId: string
+) {
+  const [existing, newRole] = await Promise.all([
+    prisma.userScope.findFirst({
+      where: { id: scopeId, organizationId: user.organizationId },
+      include: { role: { select: { code: true } } },
+    }),
+    prisma.role.findFirst({
+      where: { id: newRoleId, organizationId: user.organizationId },
+      include: { rolePermissions: { include: { permission: { select: { code: true } } } } },
+    }),
+  ]);
+
+  if (!existing || !newRole) {
+    throw new Error("Phân công phạm vi hoặc vai trò mới không tồn tại trong tổ chức.");
+  }
+
+  await assertNoPrivilegeEscalation({
+    actor: user,
+    targetUserId: existing.userId,
+    targetLocationId: existing.locationId,
+    targetRolePermissions: newRole.rolePermissions.map((rp) => rp.permission.code),
+  });
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await acquireAdminGuardLock(tx, user.organizationId);
+
+    const current = await tx.userScope.findFirst({
+      where: { id: existing.id, organizationId: user.organizationId },
+      include: { role: { select: { code: true } } },
+    });
+    if (!current) {
+      throw new Error("Phân công phạm vi không tồn tại.");
+    }
+
+    if (
+      current.locationId === null &&
+      current.role.code === SYSTEM_ROLE_CODES.ADMIN &&
+      newRole.code !== SYSTEM_ROLE_CODES.ADMIN
+    ) {
+      await assertNotLastAdmin(
+        user.organizationId,
+        current.userId,
+        createPrismaLastAdminStore(tx)
+      );
+    }
+
+    const res = await tx.userScope.update({
+      where: { id: current.id },
+      data: { roleId: newRole.id },
+    });
+
+    await recordAuditLog(
+      {
+        organizationId: user.organizationId,
+        actorId: user.id,
+        action: "CHANGE_USER_SCOPE_ROLE",
+        entityType: "USER_SCOPE",
+        entityId: res.id,
+        beforeData: { roleId: current.roleId },
+        afterData: { roleId: res.roleId },
+      },
+      tx
+    );
+
+    return res;
+  });
+
+  await getUserScopeFresh(user);
+  return updated;
+}
+
 export async function removeUserScope(user: AuthUserContext, scopeId: string) {
   const existing = await prisma.userScope.findFirst({
     where: { id: scopeId, organizationId: user.organizationId },
@@ -543,13 +664,27 @@ export async function removeUserScope(user: AuthUserContext, scopeId: string) {
     throw new Error("Bạn không có quyền gỡ phân công trong phạm vi này.");
   }
 
-  if (existing.locationId === null && existing.role.code === SYSTEM_ROLE_CODES.ADMIN) {
-    await assertNotLastAdmin(user.organizationId, existing.userId);
-  }
-
   await prisma.$transaction(async (tx) => {
+    await acquireAdminGuardLock(tx, user.organizationId);
+
+    const current = await tx.userScope.findFirst({
+      where: { id: existing.id, organizationId: user.organizationId },
+      include: { role: { select: { code: true } } },
+    });
+    if (!current) {
+      throw new Error("Phân công phạm vi không tồn tại.");
+    }
+
+    if (current.locationId === null && current.role.code === SYSTEM_ROLE_CODES.ADMIN) {
+      await assertNotLastAdmin(
+        user.organizationId,
+        current.userId,
+        createPrismaLastAdminStore(tx)
+      );
+    }
+
     await tx.userScope.delete({
-      where: { id: existing.id },
+      where: { id: current.id },
     });
 
     await recordAuditLog(
@@ -558,8 +693,8 @@ export async function removeUserScope(user: AuthUserContext, scopeId: string) {
         actorId: user.id,
         action: "REMOVE_USER_SCOPE",
         entityType: "USER_SCOPE",
-        entityId: existing.id,
-        beforeData: existing,
+        entityId: current.id,
+        beforeData: current,
       },
       tx
     );

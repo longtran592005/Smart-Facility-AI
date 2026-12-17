@@ -1,16 +1,19 @@
-import { useTranslations } from "next-intl";
-import { FolderTree, Monitor, ShieldCheck } from "lucide-react";
+import { getTranslations } from "next-intl/server";
+import { MapPin, ShieldCheck, UserCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { getAccessibleLocationsForSelector, getUserScope } from "@/modules/auth/service";
+import { requireAuthenticatedUser } from "@/modules/auth/session";
 
-export default function DashboardPage() {
-  const t = useTranslations("dashboard");
+export const dynamic = "force-dynamic";
 
-  const modules = [
-    { key: "locations", label: t("modules.locations"), icon: FolderTree },
-    { key: "assets", label: t("modules.assets"), icon: Monitor },
-    { key: "auth", label: t("modules.auth"), icon: ShieldCheck },
-  ];
+export default async function DashboardPage() {
+  const t = await getTranslations("dashboard");
+  const user = await requireAuthenticatedUser();
+  const [scope, accessibleLocations] = await Promise.all([
+    getUserScope(user),
+    getAccessibleLocationsForSelector(user),
+  ]);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -21,33 +24,78 @@ export default function DashboardPage() {
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle>{t("scopeCardTitle")}</CardTitle>
-          <CardDescription>{t("scopeCardEmpty")}</CardDescription>
+        <CardHeader className="flex flex-row items-center gap-3 space-y-0">
+          <div className="rounded-md bg-primary/10 p-2 text-primary">
+            <UserCheck className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <CardTitle className="truncate">{user.name}</CardTitle>
+            <CardDescription className="truncate">{user.email}</CardDescription>
+          </div>
         </CardHeader>
       </Card>
 
-      <div className="space-y-3">
-        <h2 className="text-base font-semibold">{t("modulesTitle")}</h2>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {modules.map((mod) => {
-            const Icon = mod.icon;
-            return (
-              <Card key={mod.key}>
-                <CardHeader className="flex flex-row items-center gap-3 space-y-0">
-                  <div className="rounded-md bg-primary/10 p-2 text-primary">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <CardTitle className="text-sm sm:text-base">{mod.label}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-xs text-muted-foreground">src/modules/{mod.key}/</p>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-primary" />
+            {t("scopeCardTitle")}
+          </CardTitle>
+          {scope.pairs.length === 0 ? (
+            <CardDescription>{t("scopeCardEmpty")}</CardDescription>
+          ) : null}
+        </CardHeader>
+        {scope.pairs.length > 0 ? (
+          <CardContent className="space-y-3">
+            {scope.pairs.map((pair, idx) => (
+              <div
+                key={`${pair.roleId}-${pair.locationId ?? "org"}-${idx}`}
+                className="flex flex-col justify-between gap-2 rounded-md border border-border p-3 sm:flex-row sm:items-center"
+              >
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold">{pair.roleName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Phạm vi:{" "}
+                    {pair.locationId
+                      ? `${pair.locationCode} — ${pair.locationName}`
+                      : t("orgWideLabel")}
+                  </p>
+                </div>
+                <Badge variant="outline">{pair.permissions.length} quyền</Badge>
+              </div>
+            ))}
+          </CardContent>
+        ) : null}
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <MapPin className="h-4 w-4 text-primary" />
+            {t("accessibleLocationsTitle")} ({accessibleLocations.length})
+          </CardTitle>
+          {accessibleLocations.length === 0 ? (
+            <CardDescription>{t("accessibleLocationsEmpty")}</CardDescription>
+          ) : null}
+        </CardHeader>
+        {accessibleLocations.length > 0 ? (
+          <CardContent>
+            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {accessibleLocations.map((loc) => (
+                <li
+                  key={loc.id}
+                  className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm"
+                >
+                  <span className="truncate font-medium">
+                    {loc.code} — {loc.name}
+                  </span>
+                  <Badge variant="secondary">{loc.status}</Badge>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        ) : null}
+      </Card>
     </div>
   );
 }

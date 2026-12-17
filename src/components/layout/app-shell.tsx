@@ -3,24 +3,26 @@
 import { useState, type ReactNode } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import type { ScopeOption } from "@/components/layout/scope-selector";
 
 interface AppShellProps {
   children: ReactNode;
+  scopeOptions?: ScopeOption[];
+  userName?: string;
 }
 
-export function AppShell({ children }: AppShellProps) {
+export function AppShell({ children, scopeOptions = [], userName }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [selectedScopeId, setSelectedScopeId] = useState("all");
 
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
-      {/* Thanh bên cố định cho màn hình md trở lên */}
       <aside className="hidden w-64 shrink-0 md:block">
         <div className="sticky top-0 h-screen">
           <Sidebar />
         </div>
       </aside>
 
-      {/* Ngăn kéo điều hướng trên màn hình di động (375px) */}
       {mobileMenuOpen ? (
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div
@@ -35,7 +37,13 @@ export function AppShell({ children }: AppShellProps) {
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar onOpenMobileMenu={() => setMobileMenuOpen(true)} />
+        <Topbar
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          scopeOptions={scopeOptions}
+          selectedScopeId={selectedScopeId}
+          onScopeChange={setSelectedScopeId}
+          userName={userName}
+        />
         <main className="flex-1 p-4 sm:p-6">{children}</main>
       </div>
     </div>

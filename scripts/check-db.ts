@@ -432,6 +432,157 @@ async function main() {
       );
       console.log("✓ (h) Hai node gốc (parent_id IS NULL) cùng code trong một tổ chức bị từ chối.");
 
+      // (i) Các quan hệ khóa ngoại phức hợp còn lại không được trỏ chéo tổ chức
+      const deptOrg2 = await tx.department.create({
+        data: { organizationId: org2.id, code: "DEPT2", name: "Phòng ban Org 2" },
+      });
+      const roomTypeOrg1 = await tx.roomType.create({
+        data: { organizationId: org1.id, code: "CLASS", name: "Phòng học Org 1" },
+      });
+      const roomTypeOrg2 = await tx.roomType.create({
+        data: { organizationId: org2.id, code: "CLASS", name: "Phòng học Org 2" },
+      });
+      const templateOrg1 = await tx.roomTemplate.create({
+        data: {
+          organizationId: org1.id,
+          roomTypeId: roomTypeOrg1.id,
+          code: "TPL1",
+          name: "Mẫu phòng Org 1",
+        },
+      });
+      const templateOrg2 = await tx.roomTemplate.create({
+        data: {
+          organizationId: org2.id,
+          roomTypeId: roomTypeOrg2.id,
+          code: "TPL2",
+          name: "Mẫu phòng Org 2",
+        },
+      });
+      const perm = await tx.permission.create({
+        data: { code: "__chk_perm", module: "auth", name: "Check Perm" },
+      });
+
+      await expectDbError(
+        tx,
+        "sp_cross_loc_parent",
+        () =>
+          tx.location.create({
+            data: {
+              organizationId: org1.id,
+              parentId: locOrg2.id,
+              typeId: locType1.id,
+              path: "/cross_p/",
+              code: "CROSS_P",
+              name: "Cross parent",
+              status: "ACTIVE",
+            },
+          }),
+        "locations.parent_id khác tổ chức"
+      );
+      await expectDbError(
+        tx,
+        "sp_cross_loc_type",
+        () =>
+          tx.location.create({
+            data: {
+              organizationId: org1.id,
+              typeId: locType2.id,
+              path: "/cross_t/",
+              code: "CROSS_T",
+              name: "Cross type",
+              status: "ACTIVE",
+            },
+          }),
+        "locations.type_id khác tổ chức"
+      );
+      await expectDbError(
+        tx,
+        "sp_cross_loc_room_type",
+        () =>
+          tx.location.create({
+            data: {
+              organizationId: org1.id,
+              typeId: locType1.id,
+              roomTypeId: roomTypeOrg2.id,
+              path: "/cross_rt/",
+              code: "CROSS_RT",
+              name: "Cross roomType",
+              status: "ACTIVE",
+            },
+          }),
+        "locations.room_type_id khác tổ chức"
+      );
+      await expectDbError(
+        tx,
+        "sp_cross_tpl_rt",
+        () =>
+          tx.roomTemplate.create({
+            data: {
+              organizationId: org1.id,
+              roomTypeId: roomTypeOrg2.id,
+              code: "CROSS_TPL_RT",
+              name: "Cross tpl roomType",
+            },
+          }),
+        "room_templates.room_type_id khác tổ chức"
+      );
+      await expectDbError(
+        tx,
+        "sp_cross_tpli_tpl",
+        () =>
+          tx.roomTemplateItem.create({
+            data: {
+              organizationId: org1.id,
+              templateId: templateOrg2.id,
+              categoryId: bulkCat.id,
+              defaultQuantity: 1,
+            },
+          }),
+        "room_template_items.template_id khác tổ chức"
+      );
+      await expectDbError(
+        tx,
+        "sp_cross_tpli_cat",
+        () =>
+          tx.roomTemplateItem.create({
+            data: {
+              organizationId: org1.id,
+              templateId: templateOrg1.id,
+              categoryId: serCat2.id,
+              defaultQuantity: 1,
+            },
+          }),
+        "room_template_items.category_id khác tổ chức"
+      );
+      await expectDbError(
+        tx,
+        "sp_cross_rp_role",
+        () =>
+          tx.rolePermission.create({
+            data: {
+              organizationId: org1.id,
+              roleId: roleOrg2.id,
+              permissionId: perm.id,
+            },
+          }),
+        "role_permissions.role_id khác tổ chức"
+      );
+      await expectDbError(
+        tx,
+        "sp_cross_user_dept",
+        () =>
+          tx.user.create({
+            data: {
+              organizationId: org1.id,
+              departmentId: deptOrg2.id,
+              email: "__cross_dept@example.local",
+              name: "Cross Dept User",
+            },
+          }),
+        "users.department_id khác tổ chức"
+      );
+      console.log("✓ (i) 8 quan hệ khóa ngoại phức hợp mới đều chặn chèn chéo tổ chức.");
+
       // Chủ động rollback để không lưu dữ liệu kiểm tra
       throw new RollbackSentinel();
     },

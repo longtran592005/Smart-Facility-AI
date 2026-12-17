@@ -56,6 +56,7 @@ model Department {
   users        User[]
 
   @@unique([organizationId, code])
+  @@unique([id, organizationId])
   @@index([organizationId])
   @@index([parentId])
   @@map("departments")
@@ -75,7 +76,7 @@ model User {
   updatedAt          DateTime @updatedAt @map("updated_at")
 
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  department     Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  department     Department?     @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: SetNull)
   sessions       Session[]
   accounts       Account[]
   userScopes     UserScope[]
@@ -180,7 +181,7 @@ model RolePermission {
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  role         Role         @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  role         Role         @relation(fields: [roleId, organizationId], references: [id, organizationId], onDelete: Cascade)
   permission   Permission   @relation(fields: [permissionId], references: [id], onDelete: Cascade)
 
   @@unique([roleId, permissionId])
@@ -303,10 +304,10 @@ model Location {
   updatedAt         DateTime @updatedAt @map("updated_at")
 
   organization  Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  parent        Location?       @relation("LocationHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  parent        Location?       @relation("LocationHierarchy", fields: [parentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   children      Location[]      @relation("LocationHierarchy")
-  locationType  LocationType    @relation(fields: [typeId], references: [id], onDelete: Restrict)
-  roomType      RoomType?       @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  locationType  LocationType    @relation(fields: [typeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  roomType      RoomType?       @relation(fields: [roomTypeId, organizationId], references: [id, organizationId], onDelete: Restrict)
   userScopes    UserScope[]
   assets        Asset[]
   assetStocks   AssetStock[]
@@ -440,10 +441,11 @@ model RoomTemplate {
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  roomType     RoomType           @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  roomType     RoomType           @relation(fields: [roomTypeId, organizationId], references: [id, organizationId], onDelete: Restrict)
   items        RoomTemplateItem[]
 
   @@unique([organizationId, code])
+  @@unique([id, organizationId])
   @@index([organizationId])
   @@index([roomTypeId])
   @@map("room_templates")
@@ -460,8 +462,8 @@ model RoomTemplateItem {
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  template     RoomTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
-  category     AssetCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  template     RoomTemplate  @relation(fields: [templateId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  category     AssetCategory @relation(fields: [categoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
   @@unique([templateId, categoryId])
   @@index([organizationId])

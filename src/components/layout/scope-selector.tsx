@@ -25,9 +25,11 @@ export function ScopeSelector({ options = [], selectedId = "all", onChange }: Sc
         aria-label={t("viewingScope")}
         value={selectedId}
         onChange={(e) => onChange?.(e.target.value)}
-        className="min-w-0 max-w-[165px] truncate bg-transparent font-medium text-foreground focus:outline-none sm:max-w-[240px]"
+        className="min-w-0 max-w-[155px] truncate bg-transparent font-medium text-foreground focus:outline-none sm:max-w-[240px]"
       >
-        <option value="all">{t("allScope")}</option>
+        <option value="all">
+          {options.length > 0 ? t("allScope") : t("noScope")}
+        </option>
         {options.map((opt) => (
           <option key={opt.id} value={opt.id}>
             {opt.label}

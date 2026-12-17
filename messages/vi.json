@@ -20,20 +20,37 @@
   },
   "topbar": {
     "viewingScope": "Đang xem:",
-    "allScope": "Toàn trường (chưa có dữ liệu)",
-    "account": "Tài khoản"
+    "allScope": "Tất cả phạm vi được cấp",
+    "noScope": "Chưa được cấp phạm vi",
+    "account": "Tài khoản",
+    "changePassword": "Đổi mật khẩu",
+    "logout": "Đăng xuất"
+  },
+  "auth": {
+    "loginTitle": "Đăng nhập hệ thống",
+    "loginSubtitle": "Hệ thống quản lý cơ sở vật chất — Trường Đại học Thái Bình",
+    "emailLabel": "Email",
+    "emailPlaceholder": "admin@tbu.edu.vn",
+    "passwordLabel": "Mật khẩu",
+    "loginButton": "Đăng nhập",
+    "loggingIn": "Đang đăng nhập...",
+    "changePasswordTitle": "Đổi mật khẩu",
+    "changePasswordSubtitle": "Cập nhật mật khẩu tài khoản của bạn",
+    "mustChangeNotice": "Đây là lần đăng nhập đầu tiên hoặc mật khẩu đã được đặt lại. Vui lòng đổi mật khẩu để tiếp tục.",
+    "currentPassword": "Mật khẩu hiện tại",
+    "newPassword": "Mật khẩu mới (tối thiểu 8 ký tự)",
+    "confirmPassword": "Xác nhận mật khẩu mới",
+    "savePassword": "Cập nhật mật khẩu",
+    "savingPassword": "Đang cập nhật..."
   },
   "dashboard": {
-    "title": "Nền tảng quản lý cơ sở vật chất",
-    "description": "Khung ứng dụng Giai đoạn 1 đã sẵn sàng. Dữ liệu vị trí, tài sản và phân quyền sẽ được kết nối ở các bước tiếp theo.",
-    "stageBadge": "Giai đoạn 1 • Nền móng",
-    "scopeCardTitle": "Phạm vi đang chọn",
-    "scopeCardEmpty": "Chưa kết nối dữ liệu phạm vi (sẽ hoàn thiện ở Bước 3 & 4).",
-    "modulesTitle": "Các phân hệ Giai đoạn 1",
-    "modules": {
-      "locations": "Cây vị trí & Mẫu phòng",
-      "assets": "Danh mục & Tài sản",
-      "auth": "Xác thực & Phân quyền phạm vi"
-    }
+    "title": "Tổng quan phạm vi truy cập",
+    "description": "Thông tin tài khoản, các cặp vai trò × phạm vi và danh sách vị trí bạn được phép truy cập.",
+    "stageBadge": "Giai đoạn 1 • Bước 3 (Xác thực & Phân quyền)",
+    "scopeCardTitle": "Vai trò & Phạm vi được cấp",
+    "scopeCardEmpty": "Tài khoản chưa được gán vai trò và phạm vi nào (mặc định từ chối mọi truy cập).",
+    "orgWideLabel": "Toàn tổ chức",
+    "accessibleLocationsTitle": "Các vị trí trong phạm vi",
+    "accessibleLocationsEmpty": "Không có vị trí nào trong phạm vi hoặc chưa có dữ liệu vị trí."
   }
 }

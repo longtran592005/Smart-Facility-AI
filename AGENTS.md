@@ -78,9 +78,10 @@ UI chỉ gọi service, không viết truy vấn database trực tiếp trong co
 - Giao diện phải dùng được trên điện thoại (mobile-first cho màn hình quét QR và báo hỏng).
 - Mọi form có kiểm tra lỗi bằng Zod, thông báo lỗi tiếng Việt.
 - Không xóa cứng `users` và dữ liệu cấu hình: dùng `is_active = false`.
-- Trường `status` (`locations`, `assets`) lưu `code`, service BẮT BUỘC kiểm tra
-- `code` tồn tại trong `system_statuses` đúng tổ chức và `entity_type`; có unit test.
-Mỗi bước chỉ "đạt" khi: build sạch (npm ci + npm run build) xanh và deployment Vercel xanh.
+- Trường `status` (`locations`, `assets`) lưu `code`, service BẮT BUỘC kiểm tra `code` tồn tại trong `system_statuses` đúng tổ chức và `entity_type`; có unit test.
+- `organization_id` BẤT BIẾN sau khi tạo, service không cho sửa.
+- Phạm vi gán ở node đã bị ẩn/ngừng dùng (`HIDDEN` / `INACTIVE`): nhánh bị ẩn/ngừng dùng không có hiệu lực phân quyền (`can()` trả về `false`, `scopedLocationFilter()` loại trừ node ẩn/ngừng dùng, và bộ chọn phạm vi chỉ hiển thị node đang hoạt động).
+- Tiêu chí "đạt" (áp dụng từ Giai đoạn 1 Bước 3 trở đi): `npm ci` + `npm run build` + `npm run lint` + `npm test` xanh trên máy sạch VÀ deployment Vercel xanh.
 
 ## 7. Dữ liệu thực tế đã biết về Tòa F (dùng cho seed)
 - Tòa F, Trường ĐH Thái Bình.

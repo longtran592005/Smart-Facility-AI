@@ -1,4 +1,8 @@
-const REQUIRED_RUNTIME_ENV_VARS = ["DATABASE_URL", "BETTER_AUTH_SECRET"] as const;
+const REQUIRED_RUNTIME_ENV_VARS = [
+  "DATABASE_URL",
+  "BETTER_AUTH_SECRET",
+  "RATE_LIMIT_SALT",
+] as const;
 
 export interface EnvCheckResult {
   ok: boolean;

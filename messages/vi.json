@@ -248,6 +248,9 @@
     }
   },
   "publicQr": {
+    "configErrorTitle": "Thiếu cấu hình môi trường",
+    "rateLimitedTitle": "Thử lại sau",
+    "rateLimitedDescription": "Bạn đã truy cập quá nhanh. Vui lòng chờ một lát rồi thử lại.",
     "notFoundTitle": "Không tìm thấy thông tin mã QR",
     "notFoundDescription": "Mã QR này không tồn tại hoặc đã bị thu hồi.",
     "scanAgain": "Quét lại mã khác",

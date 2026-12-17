@@ -416,10 +416,16 @@ export async function runBaseSeed(
     await store.upsertAppSetting(org.id, "rate_limit_config", {
       ipLimit: 20,
       ipWindowSeconds: 600,
+      ipHourlyLimit: 60,
+      ipHourlyWindowSeconds: 3600,
       deviceLimit: 10,
       deviceWindowSeconds: 600,
       targetLimit: 10,
       targetWindowSeconds: 600,
+      globalFaultReportLimit: 300,
+      globalFaultReportWindowSeconds: 600,
+      qrViewLimit: 60,
+      qrViewWindowSeconds: 60,
       retentionDays: 2,
     });
   }

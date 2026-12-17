@@ -1,8 +1,15 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { AlertCircle, ArrowRight, Building2, Monitor, QrCode, Wrench } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { checkRequiredRuntimeEnv } from "@/lib/env";
+import {
+  buildIpRateLimitKey,
+  checkRateLimit,
+  getRateLimitConfig,
+} from "@/lib/rate-limit";
 import { can } from "@/modules/auth/service";
 import { getServerSessionUser } from "@/modules/auth/session";
 import { resolvePublicToken } from "@/modules/qr/service";
@@ -16,6 +23,43 @@ export default async function PublicQrPage({
 }) {
   const { token } = await params;
   const t = await getTranslations("publicQr");
+
+  const envCheck = checkRequiredRuntimeEnv();
+  if (!envCheck.ok) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background p-4">
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle className="text-destructive">{t("configErrorTitle")}</CardTitle>
+            <CardDescription>{envCheck.missing.join(", ")}</CardDescription>
+          </CardHeader>
+        </Card>
+      </main>
+    );
+  }
+
+  const headerList = await headers();
+  const ipKeyInfo = buildIpRateLimitKey(headerList);
+  const rlConfig = await getRateLimitConfig().catch(() => null);
+  const qrLimit = ipKeyInfo.isFallback
+    ? Math.max(10, Math.floor((rlConfig?.qrViewLimit ?? 60) / 3))
+    : (rlConfig?.qrViewLimit ?? 60);
+  const qrWindow = rlConfig?.qrViewWindowSeconds ?? 60;
+
+  // Kiểm tra rate limit theo IP băm trước khi truy vấn tra token trong DB
+  const rl = await checkRateLimit(`qr-view:${ipKeyInfo.key}`, qrLimit, qrWindow);
+  if (!rl.allowed) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background p-4">
+        <Card className="w-full max-w-md">
+          <CardHeader className="text-center">
+            <CardTitle>{t("rateLimitedTitle")}</CardTitle>
+            <CardDescription>{t("rateLimitedDescription")}</CardDescription>
+          </CardHeader>
+        </Card>
+      </main>
+    );
+  }
 
   const resolved = await resolvePublicToken(token);
   if (!resolved) {

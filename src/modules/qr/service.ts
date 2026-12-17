@@ -142,7 +142,11 @@ export async function resolvePublicToken(
     return null;
   }
 
-  const asset = await store.findAssetByToken(normalized);
+  const [asset, location] = await Promise.all([
+    store.findAssetByToken(normalized),
+    store.findLocationByToken(normalized),
+  ]);
+
   if (asset) {
     const st = await store.findStatusDisplay(
       asset.organizationId,
@@ -163,7 +167,6 @@ export async function resolvePublicToken(
     };
   }
 
-  const location = await store.findLocationByToken(normalized);
   if (location) {
     const [st, categories] = await Promise.all([
       store.findStatusDisplay(location.organizationId, ENTITY_TYPE.LOCATION, location.status),

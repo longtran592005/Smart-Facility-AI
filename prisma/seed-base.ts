@@ -164,6 +164,20 @@ async function main() {
         });
       }
     },
+    async getAppSetting(organizationId, key) {
+      const row = await prisma.appSetting.findUnique({
+        where: { organizationId_key: { organizationId, key } },
+        select: { value: true },
+      });
+      return row?.value ?? null;
+    },
+    async upsertAppSetting(organizationId, key, value) {
+      await prisma.appSetting.upsert({
+        where: { organizationId_key: { organizationId, key } },
+        update: { value: value as object },
+        create: { organizationId, key, value: value as object },
+      });
+    },
     async hasSeedBaseAuditLog(organizationId) {
       const existing = await prisma.auditLog.findFirst({
         where: {

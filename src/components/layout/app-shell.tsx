@@ -1,19 +1,35 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import type { ScopeOption } from "@/components/layout/scope-selector";
+import { setSelectedScopeAction } from "@/modules/auth/actions";
 
 interface AppShellProps {
   children: ReactNode;
   scopeOptions?: ScopeOption[];
+  selectedScopeId?: string;
   userName?: string;
 }
 
-export function AppShell({ children, scopeOptions = [], userName }: AppShellProps) {
+export function AppShell({
+  children,
+  scopeOptions = [],
+  selectedScopeId = "all",
+  userName,
+}: AppShellProps) {
+  const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [selectedScopeId, setSelectedScopeId] = useState("all");
+  const [, startTransition] = useTransition();
+
+  function handleScopeChange(nextId: string) {
+    startTransition(async () => {
+      await setSelectedScopeAction(nextId);
+      router.refresh();
+    });
+  }
 
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
@@ -41,7 +57,7 @@ export function AppShell({ children, scopeOptions = [], userName }: AppShellProp
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           scopeOptions={scopeOptions}
           selectedScopeId={selectedScopeId}
-          onScopeChange={setSelectedScopeId}
+          onScopeChange={handleScopeChange}
           userName={userName}
         />
         <main className="flex-1 p-4 sm:p-6">{children}</main>

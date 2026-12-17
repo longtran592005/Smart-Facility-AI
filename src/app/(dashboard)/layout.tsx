@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { checkRequiredRuntimeEnv } from "@/lib/env";
-import { getAccessibleLocationsForSelector } from "@/modules/auth/service";
+import { resolveSelectedScopeLocation } from "@/modules/auth/scope-cookie";
 import { requireAuthenticatedUser } from "@/modules/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -27,15 +27,19 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   }
 
   const user = await requireAuthenticatedUser();
-  const locations = await getAccessibleLocationsForSelector(user);
+  const resolvedScope = await resolveSelectedScopeLocation(user);
 
-  const scopeOptions = locations.map((loc) => ({
+  const scopeOptions = resolvedScope.accessibleLocations.map((loc) => ({
     id: loc.id,
     label: `${loc.code} — ${loc.name}`,
   }));
 
   return (
-    <AppShell scopeOptions={scopeOptions} userName={user.name}>
+    <AppShell
+      scopeOptions={scopeOptions}
+      selectedScopeId={resolvedScope.selectedLocationId}
+      userName={user.name}
+    >
       {children}
     </AppShell>
   );

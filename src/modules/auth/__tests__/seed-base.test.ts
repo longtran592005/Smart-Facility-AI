@@ -6,7 +6,10 @@ function createMemorySeedStore(): {
   store: SeedBaseStore;
   accounts: Map<string, { id: string; password: string }>;
   users: Map<string, { id: string; email: string }>;
+  roles: Map<string, { id: string; organizationId: string; code: string }>;
+  perms: Map<string, { id: string; code: string }>;
   rolePerms: Set<string>;
+  auditLogs: Array<{ organizationId: string; afterData: Record<string, unknown> }>;
 } {
   let seq = 1;
   const nextId = (prefix: string) => `${prefix}_${seq++}`;
@@ -22,7 +25,8 @@ function createMemorySeedStore(): {
   const users = new Map<string, { id: string; email: string }>();
   const accounts = new Map<string, { id: string; password: string }>();
   const userScopes = new Set<string>();
-  const auditLogs: Array<{ organizationId: string }> = [];
+  const appSettings = new Map<string, unknown>();
+  const auditLogs: Array<{ organizationId: string; afterData: Record<string, unknown> }> = [];
 
   const store: SeedBaseStore = {
     async upsertOrganization(data) {
@@ -81,11 +85,17 @@ function createMemorySeedStore(): {
     async ensureOrgWideUserScope(data) {
       userScopes.add(`${data.organizationId}:${data.userId}:${data.roleId}:NULL`);
     },
+    async getAppSetting(organizationId, key) {
+      return appSettings.get(`${organizationId}:${key}`) ?? null;
+    },
+    async upsertAppSetting(organizationId, key, value) {
+      appSettings.set(`${organizationId}:${key}`, value);
+    },
     async hasSeedBaseAuditLog(organizationId) {
       return auditLogs.some((l) => l.organizationId === organizationId);
     },
     async createSeedBaseAuditLog(data) {
-      auditLogs.push({ organizationId: data.organizationId });
+      auditLogs.push({ organizationId: data.organizationId, afterData: data.summary });
     },
     async getCounts() {
       return {
@@ -105,7 +115,7 @@ function createMemorySeedStore(): {
     },
   };
 
-  return { store, accounts, users, rolePerms };
+  return { store, accounts, users, roles, perms, rolePerms, auditLogs };
 }
 
 describe("Seed nền 4A (runBaseSeed)", () => {
@@ -128,8 +138,8 @@ describe("Seed nền 4A (runBaseSeed)", () => {
     ).rejects.toThrow(/SEED_ADMIN_PASSWORD/);
   });
 
-  it("idempotent: chạy hai lần giữ nguyên số bản ghi và không đặt lại mật khẩu admin cũ", async () => {
-    const { store, accounts, users } = createMemorySeedStore();
+  it("idempotent: chạy hai lần giữ nguyên số bản ghi, không đặt lại mật khẩu và không ghi đè quyền admin đã gỡ", async () => {
+    const { store, accounts, users, roles, perms, rolePerms, auditLogs } = createMemorySeedStore();
     const hashMock = vi.fn(async (pwd: string) => `hashed:${pwd}`);
 
     const firstCounts = await runBaseSeed(
@@ -158,9 +168,17 @@ describe("Seed nền 4A (runBaseSeed)", () => {
     });
     expect(hashMock).toHaveBeenCalledTimes(1);
 
-    // Giả lập admin đã tự đổi mật khẩu thành công
+    // Audit log không được chứa email hay mật khẩu admin
+    const serializedAudit = JSON.stringify(auditLogs);
+    expect(serializedAudit).not.toContain("admin@tbu.edu.vn");
+    expect(serializedAudit).not.toContain("InitPassword123!");
+
+    // Giả lập admin đã tự đổi mật khẩu và chủ động gỡ quyền audit.read khỏi vai trò FACILITY_MANAGER
     const adminUser = users.get("admin@tbu.edu.vn")!;
     accounts.get(adminUser.id)!.password = "hashed:UserChangedPass123!";
+    const fmRole = Array.from(roles.values()).find((r) => r.code === "FACILITY_MANAGER")!;
+    const auditPerm = perms.get("audit.read")!;
+    rolePerms.delete(`${fmRole.id}:${auditPerm.id}`);
 
     // Chạy seed lần 2
     const secondCounts = await runBaseSeed(
@@ -173,7 +191,8 @@ describe("Seed nền 4A (runBaseSeed)", () => {
       hashMock
     );
 
-    expect(secondCounts).toEqual(firstCounts);
+    expect(secondCounts.rolePermissions).toBe(26);
+    expect(rolePerms.has(`${fmRole.id}:${auditPerm.id}`)).toBe(false);
     expect(hashMock).toHaveBeenCalledTimes(1);
     expect(accounts.get(adminUser.id)!.password).toBe("hashed:UserChangedPass123!");
   });

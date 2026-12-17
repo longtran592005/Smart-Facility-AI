@@ -4,11 +4,24 @@
     "subtitle": "Hệ thống quản lý cơ sở vật chất",
     "university": "Trường Đại học Thái Bình"
   },
+  "common": {
+    "save": "Lưu",
+    "saved": "Đã lưu thành công",
+    "cancel": "Hủy",
+    "close": "Đóng",
+    "edit": "Sửa",
+    "delete": "Xóa",
+    "active": "Đang hoạt động",
+    "inactive": "Ngừng dùng",
+    "none": "Không chọn",
+    "noPermission": "Bạn không có quyền truy cập chức năng này."
+  },
   "nav": {
     "overview": "Tổng quan",
     "locations": "Cây vị trí",
     "assets": "Tài sản",
     "catalog": "Danh mục",
+    "catalogConfig": "Loại & Trạng thái",
     "roomTypes": "Loại phòng",
     "roomTemplates": "Mẫu phòng",
     "assetCategories": "Loại tài sản",
@@ -46,11 +59,125 @@
   "dashboard": {
     "title": "Tổng quan phạm vi truy cập",
     "description": "Thông tin tài khoản, các cặp vai trò × phạm vi và danh sách vị trí bạn được phép truy cập.",
-    "stageBadge": "Giai đoạn 1 • Bước 3 (Xác thực & Phân quyền)",
+    "stageBadge": "Giai đoạn 1 • Quản lý danh mục & phân quyền",
     "scopeCardTitle": "Vai trò & Phạm vi được cấp",
     "scopeCardEmpty": "Tài khoản chưa được gán vai trò và phạm vi nào (mặc định từ chối mọi truy cập).",
     "orgWideLabel": "Toàn tổ chức",
     "accessibleLocationsTitle": "Các vị trí trong phạm vi",
     "accessibleLocationsEmpty": "Không có vị trí nào trong phạm vi hoặc chưa có dữ liệu vị trí."
+  },
+  "locations": {
+    "title": "Cây vị trí",
+    "description": "Quản lý cơ cấu tổ chức không gian: cơ sở, tòa nhà, tầng, phòng và khu vực.",
+    "addRoot": "Thêm node gốc",
+    "addChild": "Thêm con",
+    "reparent": "Chuyển cha",
+    "hide": "Ẩn",
+    "restore": "Khôi phục",
+    "expand": "Mở rộng",
+    "collapse": "Thu gọn",
+    "needsVerificationBadge": "Chờ xác nhận",
+    "createTitle": "Tạo vị trí mới",
+    "createSubtitle": "Path của node sẽ được tự động tính từ vị trí cha.",
+    "editTitle": "Cập nhật vị trí",
+    "reparentTitle": "Chuyển vị trí sang cha khác",
+    "reparentSubtitle": "Thao tác sẽ cập nhật lại path của node này và toàn bộ node con trong một transaction.",
+    "confirmReparent": "Xác nhận chuyển",
+    "parentLabel": "Vị trí cha",
+    "newParentLabel": "Vị trí cha mới",
+    "rootOption": "-- Node gốc (không có cha) --",
+    "typeLabel": "Loại vị trí",
+    "roomTypeLabel": "Loại phòng",
+    "codeLabel": "Mã vị trí",
+    "nameLabel": "Tên vị trí",
+    "statusLabel": "Trạng thái",
+    "sortOrderLabel": "Thứ tự sắp xếp",
+    "needsVerificationLabel": "Đánh dấu chờ xác nhận (needs_verification)",
+    "empty": "Chưa có dữ liệu vị trí trong phạm vi đang xem."
+  },
+  "catalog": {
+    "title": "Danh mục cấu hình",
+    "description": "Quản lý loại phòng, loại vị trí và trạng thái hệ thống trong cơ sở dữ liệu.",
+    "tabs": {
+      "roomTypes": "Loại phòng",
+      "locationTypes": "Loại vị trí",
+      "statuses": "Trạng thái"
+    },
+    "addRoomType": "Thêm loại phòng",
+    "addLocationType": "Thêm loại vị trí",
+    "addStatus": "Thêm trạng thái",
+    "fields": {
+      "code": "Mã (code)",
+      "name": "Tên hiển thị",
+      "defaultCapacity": "Sức chứa mặc định (để trống nếu chưa rõ)",
+      "levelOrder": "Thứ tự cấp (level_order)",
+      "sortOrder": "Thứ tự",
+      "isDefault": "Mặc định",
+      "hidesFromScope": "Ẩn khỏi phạm vi"
+    }
+  },
+  "assetCategories": {
+    "title": "Loại tài sản",
+    "description": "Cấu hình danh mục tài sản định danh / số lượng và thuộc tính động.",
+    "createTitle": "Thêm loại tài sản mới",
+    "fields": {
+      "code": "Mã loại tài sản",
+      "name": "Tên loại tài sản",
+      "codePattern": "Mẫu sinh mã (vd: {ROOM}-M{N})"
+    },
+    "modes": {
+      "SERIALIZED": "Định danh (mỗi cái 1 mã)",
+      "BULK": "Số lượng (theo phòng)"
+    },
+    "schemaEditorTitle": "Trình soạn thuộc tính động (attribute_schema)",
+    "addField": "Thêm trường",
+    "noFields": "Chưa có thuộc tính động nào.",
+    "fieldKey": "Mã trường (vd: cpu)",
+    "fieldLabel": "Tên hiển thị (vd: CPU)",
+    "fieldRequired": "Bắt buộc",
+    "fieldOptions": "Các lựa chọn (phân cách bằng dấu phẩy)",
+    "fieldCountUnit": "thuộc tính",
+    "fieldTypes": {
+      "text": "Chữ",
+      "number": "Số",
+      "date": "Ngày",
+      "select": "Lựa chọn"
+    }
+  },
+  "roles": {
+    "title": "Vai trò & Quyền",
+    "description": "Ma trận phân quyền và quản lý vai trò tùy chỉnh.",
+    "createRoleTitle": "Tạo vai trò mới",
+    "editRoleTitle": "Sửa quyền vai trò",
+    "createButton": "Tạo vai trò",
+    "matrixTitle": "Ma trận Vai trò × Quyền",
+    "permissionCol": "Quyền",
+    "systemBadge": "Hệ thống",
+    "fields": {
+      "code": "Mã vai trò (CHỮ_IN_HOA)",
+      "name": "Tên vai trò",
+      "description": "Mô tả"
+    }
+  },
+  "users": {
+    "title": "Người dùng & Phạm vi",
+    "description": "Quản lý tài khoản và gán cặp vai trò × phạm vi vị trí.",
+    "createUserTitle": "Tạo tài khoản người dùng",
+    "createUserButton": "Tạo tài khoản",
+    "assignScopeTitle": "Gán vai trò & phạm vi",
+    "assignButton": "Gán phạm vi",
+    "selectUser": "-- Chọn người dùng --",
+    "selectRole": "-- Chọn vai trò --",
+    "orgWideScope": "Toàn tổ chức",
+    "disabledBadge": "Đã khóa",
+    "mustChangeBadge": "Cần đổi MK",
+    "deactivate": "Vô hiệu hóa",
+    "activate": "Kích hoạt",
+    "noScopes": "Chưa được gán phạm vi nào",
+    "fields": {
+      "email": "Email",
+      "name": "Họ và tên",
+      "temporaryPassword": "Mật khẩu tạm (tối thiểu 10 ký tự)"
+    }
   }
 }

@@ -2,7 +2,8 @@ import { getTranslations } from "next-intl/server";
 import { MapPin, ShieldCheck, UserCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getAccessibleLocationsForSelector, getUserScope } from "@/modules/auth/service";
+import { resolveSelectedScopeLocation } from "@/modules/auth/scope-cookie";
+import { getUserScope } from "@/modules/auth/service";
 import { requireAuthenticatedUser } from "@/modules/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -10,10 +11,15 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const t = await getTranslations("dashboard");
   const user = await requireAuthenticatedUser();
-  const [scope, accessibleLocations] = await Promise.all([
+  const [scope, resolvedScope] = await Promise.all([
     getUserScope(user),
-    getAccessibleLocationsForSelector(user),
+    resolveSelectedScopeLocation(user),
   ]);
+  const accessibleLocations = resolvedScope.selectedLocation
+    ? resolvedScope.accessibleLocations.filter((loc) =>
+        loc.path.startsWith(resolvedScope.selectedLocation!.path)
+      )
+    : resolvedScope.accessibleLocations;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">

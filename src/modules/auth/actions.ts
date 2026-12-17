@@ -1,10 +1,13 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { changePasswordSchema, loginInputSchema } from "./schema";
+import { SCOPE_COOKIE_NAME } from "./scope-cookie";
+import { getAccessibleLocationsForSelector } from "./service";
 import { getServerSessionUser } from "./session";
 
 export interface AuthActionState {
@@ -97,4 +100,29 @@ export async function changePasswordAction(
   });
 
   redirect("/");
+}
+
+/**
+ * Cập nhật cookie phạm vi đang xem trên Topbar (kiểm tra hợp lệ ở server).
+ */
+export async function setSelectedScopeAction(locationId: string): Promise<void> {
+  const sessionUser = await getServerSessionUser();
+  if (!sessionUser) {
+    redirect("/login");
+  }
+
+  const cookieStore = await cookies();
+  if (!locationId || locationId === "all") {
+    cookieStore.set(SCOPE_COOKIE_NAME, "all", { path: "/", sameSite: "lax" });
+    revalidatePath("/", "layout");
+    return;
+  }
+
+  const accessible = await getAccessibleLocationsForSelector(sessionUser);
+  const valid = accessible.some((loc) => loc.id === locationId);
+  cookieStore.set(SCOPE_COOKIE_NAME, valid ? locationId : "all", {
+    path: "/",
+    sameSite: "lax",
+  });
+  revalidatePath("/", "layout");
 }

@@ -90,6 +90,8 @@ export interface SeedBaseStore {
     userId: string;
     roleId: string;
   }): Promise<void>;
+  getAppSetting(organizationId: string, key: string): Promise<unknown | null>;
+  upsertAppSetting(organizationId: string, key: string, value: unknown): Promise<void>;
   hasSeedBaseAuditLog(organizationId: string): Promise<boolean>;
   createSeedBaseAuditLog(data: {
     organizationId: string;
@@ -311,7 +313,14 @@ export async function runBaseSeed(
     permIdByCode.set(saved.code, saved.id);
   }
 
-  // 3. Roles & RolePermissions
+  // 3. Roles & RolePermissions (chỉ bổ sung quyền mới chưa từng seed, không ghi đè quyền admin đã gỡ)
+  const SEEDED_PERMS_KEY = "seeded_role_permissions";
+  const rawHistory = await store.getAppSetting(org.id, SEEDED_PERMS_KEY);
+  const seededHistory: Record<string, string[]> =
+    rawHistory && typeof rawHistory === "object" && !Array.isArray(rawHistory)
+      ? { ...(rawHistory as Record<string, string[]>) }
+      : {};
+
   const roleIdByCode = new Map<string, string>();
   for (const roleDef of SYSTEM_ROLES) {
     const role = await store.upsertRole({
@@ -323,7 +332,14 @@ export async function runBaseSeed(
     });
     roleIdByCode.set(role.code, role.id);
 
+    const previouslySeeded = new Set(seededHistory[roleDef.code] ?? []);
+    const nextSeeded = new Set(previouslySeeded);
+
     for (const permCode of roleDef.permissions) {
+      if (previouslySeeded.has(permCode)) {
+        // Quyền này đã từng được seed; nếu admin đã chủ động gỡ thì không gán lại
+        continue;
+      }
       const permissionId = permIdByCode.get(permCode);
       if (permissionId) {
         await store.upsertRolePermission({
@@ -331,9 +347,14 @@ export async function runBaseSeed(
           roleId: role.id,
           permissionId,
         });
+        nextSeeded.add(permCode);
       }
     }
+
+    seededHistory[roleDef.code] = Array.from(nextSeeded);
   }
+
+  await store.upsertAppSetting(org.id, SEEDED_PERMS_KEY, seededHistory);
 
   // 4. LocationTypes
   for (const lt of BASE_LOCATION_TYPES) {

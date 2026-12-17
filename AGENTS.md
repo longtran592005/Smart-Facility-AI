@@ -83,6 +83,8 @@ UI chỉ gọi service, không viết truy vấn database trực tiếp trong co
 - Phạm vi gán ở node đã bị ẩn/ngừng dùng (`hides_from_scope = true` trong `system_statuses`): nhánh bị ẩn/ngừng dùng không có hiệu lực phân quyền đối với người dùng thông thường (`can()` trả về `false`, `scopedLocationFilter()` loại trừ node ẩn/ngừng dùng, và bộ chọn phạm vi chỉ hiển thị node đang hoạt động). Riêng người dùng có quyền `location.manage` trên phạm vi bao phủ node bị ẩn đó (và node gốc của phạm vi không bị ẩn) vẫn thấy và thao tác được để bật/khôi phục lại node. Người quản lý có phạm vi gán đúng vào node đã ẩn không tự bật lại được, phải do người có quyền ở cấp cao hơn thực hiện.
 - `getUserScope` dùng `React.cache()` theo vòng đời request; mọi Server Action làm thay đổi quyền (`user_scopes`, `role_permissions`) hoặc trạng thái vị trí phải tính lại trực tiếp (không dùng cache) sau khi cập nhật.
 - Tùy chọn `includeHiddenForManage` của `scopedLocationFilter` chỉ được dùng ở màn hình quản lý cây vị trí.
+- Mỗi giai đoạn khi thêm quyền mới vào `src/lib/permissions.ts`, script seed chạy lại chỉ BỔ SUNG quyền mới và gán cho vai trò hệ thống mặc định, KHÔNG ghi đè tùy chỉnh của quản trị viên (không gán lại quyền mà quản trị viên đã chủ động gỡ khỏi một vai trò; theo dõi lịch sử quyền đã seed trong `app_settings`).
+- Script seed và audit log TUYỆT ĐỐI không ghi mật khẩu hay email quản trị viên vào log console hay `audit_logs.metadata`.
 - Tiêu chí "đạt" (áp dụng từ Giai đoạn 1 Bước 3 trở đi): `npm ci` + `npm run build` + `npm run lint` + `npm test` xanh trên máy sạch VÀ deployment Vercel xanh.
 
 ## 7. Dữ liệu thực tế đã biết về Tòa F (dùng cho seed)

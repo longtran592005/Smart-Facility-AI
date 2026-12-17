@@ -1,0 +1,39 @@
+{
+  "app": {
+    "name": "Smart Facility AI",
+    "subtitle": "Hệ thống quản lý cơ sở vật chất",
+    "university": "Trường Đại học Thái Bình"
+  },
+  "nav": {
+    "overview": "Tổng quan",
+    "locations": "Cây vị trí",
+    "assets": "Tài sản",
+    "catalog": "Danh mục",
+    "roomTypes": "Loại phòng",
+    "roomTemplates": "Mẫu phòng",
+    "assetCategories": "Loại tài sản",
+    "access": "Phân quyền",
+    "roles": "Vai trò & Quyền",
+    "users": "Người dùng & Phạm vi",
+    "openMenu": "Mở menu điều hướng",
+    "closeMenu": "Đóng menu"
+  },
+  "topbar": {
+    "viewingScope": "Đang xem:",
+    "allScope": "Toàn trường (chưa có dữ liệu)",
+    "account": "Tài khoản"
+  },
+  "dashboard": {
+    "title": "Nền tảng quản lý cơ sở vật chất",
+    "description": "Khung ứng dụng Giai đoạn 1 đã sẵn sàng. Dữ liệu vị trí, tài sản và phân quyền sẽ được kết nối ở các bước tiếp theo.",
+    "stageBadge": "Giai đoạn 1 • Nền móng",
+    "scopeCardTitle": "Phạm vi đang chọn",
+    "scopeCardEmpty": "Chưa kết nối dữ liệu phạm vi (sẽ hoàn thiện ở Bước 3 & 4).",
+    "modulesTitle": "Các phân hệ Giai đoạn 1",
+    "modules": {
+      "locations": "Cây vị trí & Mẫu phòng",
+      "assets": "Danh mục & Tài sản",
+      "auth": "Xác thực & Phân quyền phạm vi"
+    }
+  }
+}

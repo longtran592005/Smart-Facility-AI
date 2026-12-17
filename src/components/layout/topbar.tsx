@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { ScopeSelector, type ScopeOption } from "@/components/layout/scope-selector";
 import { logoutAction } from "@/modules/auth/actions";
+import { NotificationBell } from "@/modules/notifications/ui/notification-bell";
 
 interface TopbarProps {
   onOpenMobileMenu: () => void;
@@ -50,6 +51,8 @@ export function Topbar({
             {userName}
           </span>
         ) : null}
+
+        <NotificationBell />
 
         <Link
           href="/settings/password"

@@ -20,6 +20,7 @@ import {
   type AuthScopeStore,
   type AuthUserContext,
 } from "@/modules/auth/service";
+import { notifyUsersInLocationScope } from "@/modules/notifications/service";
 import {
   resolveFaultGroupSchema,
   submitFaultReportSchema,
@@ -72,6 +73,7 @@ export interface FaultLocationRecord {
   organizationId: string;
   code: string;
   name: string;
+  path?: string;
   status: string;
   minAvailableThreshold: number | null;
   minAvailableCategoryId: string | null;
@@ -256,6 +258,15 @@ export interface FaultStoreTx {
     beforeData?: unknown;
     afterData?: unknown;
   }): Promise<void>;
+  notifyScopedUsers?(params: {
+    organizationId: string;
+    locationPath: string;
+    permissionCode: string;
+    type: string;
+    dedupeKey: string;
+    payload: Record<string, unknown>;
+    excludeUserId?: string | null;
+  }): Promise<void>;
 }
 
 export interface FaultReportStore {
@@ -398,6 +409,7 @@ export function createPrismaFaultStore(): FaultReportStore {
                   organizationId: true,
                   code: true,
                   name: true,
+                  path: true,
                   status: true,
                   minAvailableThreshold: true,
                   minAvailableCategoryId: true,
@@ -734,6 +746,9 @@ export function createPrismaFaultStore(): FaultReportStore {
                 },
                 prismaTx
               );
+            },
+            async notifyScopedUsers(params) {
+              await notifyUsersInLocationScope(prismaTx, params);
             },
           };
 
@@ -1299,6 +1314,41 @@ export async function submitFaultReport(
           corroboratedAssetCount: corroboratedAssetIds.length,
         },
       });
+      if (tx.notifyScopedUsers && location.path) {
+        await tx.notifyScopedUsers({
+          organizationId: orgId,
+          locationPath: location.path,
+          permissionCode: "fault.manage",
+          type: corroborated ? "FAULT_CORROBORATED" : "FAULT_NEW",
+          dedupeKey: corroborated
+            ? `fault-corroborated:${location.id}`
+            : `fault-new:${location.id}`,
+          payload: {
+            locationId: location.id,
+            locationCode: location.code,
+            reportId: createdReport.id,
+            assetCount: effectiveAssetIds.length,
+          },
+          excludeUserId: context.user?.id ?? null,
+        });
+      }
+    }
+
+    if (initialTrust === FAULT_TRUST.VERIFIED && tx.notifyScopedUsers && location.path) {
+      await tx.notifyScopedUsers({
+        organizationId: orgId,
+        locationPath: location.path,
+        permissionCode: "fault.manage",
+        type: "FAULT_NEW",
+        dedupeKey: `fault-new:${location.id}`,
+        payload: {
+          locationId: location.id,
+          locationCode: location.code,
+          reportId: createdReport.id,
+          assetCount: effectiveAssetIds.length,
+        },
+        excludeUserId: context.user?.id ?? null,
+      });
     }
 
     let thresholdAlert = false;
@@ -1315,19 +1365,22 @@ export async function submitFaultReport(
       );
       if (availableCount < location.minAvailableThreshold) {
         thresholdAlert = true;
-        await tx.writeAuditLog({
-          organizationId: orgId,
-          actorId: context.user ? context.user.id : null,
-          action: "ROOM_AVAILABILITY_BELOW_THRESHOLD",
-          entityType: "LOCATION",
-          entityId: location.id,
-          afterData: {
-            locationCode: location.code,
-            categoryId: location.minAvailableCategoryId,
-            availableCount,
-            threshold: location.minAvailableThreshold,
-          },
-        });
+        if (tx.notifyScopedUsers && location.path) {
+          await tx.notifyScopedUsers({
+            organizationId: orgId,
+            locationPath: location.path,
+            permissionCode: "fault.manage",
+            type: "ROOM_THRESHOLD",
+            dedupeKey: `room-threshold:${location.id}`,
+            payload: {
+              locationId: location.id,
+              locationCode: location.code,
+              categoryId: location.minAvailableCategoryId,
+              availableCount,
+              threshold: location.minAvailableThreshold,
+            },
+          });
+        }
       }
     }
 

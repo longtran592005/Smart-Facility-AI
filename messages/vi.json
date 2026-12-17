@@ -21,6 +21,7 @@
     "locations": "Cây vị trí",
     "assets": "Tài sản",
     "faults": "Báo cáo sự cố",
+    "inventory": "Kiểm kê tài sản",
     "qrPrint": "In tem QR",
     "scan": "Quét mã QR",
     "catalog": "Danh mục",
@@ -261,7 +262,8 @@
     "faultReportNotice": "Báo hỏng nhanh không cần đăng nhập (tối đa 3 bước). Mọi báo cáo được ghi nhận theo thời gian thực.",
     "reportFaultButton": "Gửi báo cáo sự cố",
     "openManagePage": "Mở trang quản lý",
-    "openSeatLayout": "Mở sơ đồ phòng máy"
+    "openSeatLayout": "Mở sơ đồ phòng máy",
+    "openInventoryFromQr": "Mở kiểm kê phòng này"
   },
   "maintenance": {
     "issueTypeLabel": "Loại lỗi",
@@ -363,6 +365,63 @@
     "pagination": "Trang {page} / {totalPages} (Tổng {total} báo cáo)",
     "prevPage": "Trước",
     "nextPage": "Sau"
+  },
+  "inventory": {
+    "title": "Kiểm kê tài sản",
+    "description": "Tạo đợt kiểm kê theo phòng/tầng/tòa, ghi nhận thực tế và áp dụng cập nhật sau khi duyệt.",
+    "createTitle": "Mở đợt kiểm kê mới",
+    "selectLocation": "Chọn phạm vi kiểm kê (phòng / tầng / tòa)",
+    "notePlaceholder": "Ghi chú đợt kiểm kê (tùy chọn)...",
+    "createButton": "Mở đợt kiểm kê",
+    "creating": "Đang tạo...",
+    "openDetail": "Mở phiếu kiểm kê",
+    "openInventoryFromQr": "Mở kiểm kê phòng này",
+    "noSessions": "Chưa có đợt kiểm kê nào trong phạm vi.",
+    "onlyUncounted": "Chỉ chưa kiểm",
+    "markRowOk": "Đánh dấu cả {row} Đủ",
+    "savingDraft": "Đang lưu nháp...",
+    "savedDraft": "Đã lưu nháp tự động",
+    "submitButton": "Gửi kết quả kiểm kê",
+    "applyButton": "Áp dụng cập nhật",
+    "cancelButton": "Hủy đợt",
+    "exportCsv": "Xuất CSV (Excel)",
+    "discrepancyTitle": "Bảng chênh lệch trước khi áp dụng ({count} mục)",
+    "noDiscrepancy": "Không có chênh lệch nào được ghi nhận.",
+    "expectedLabel": "Hệ thống",
+    "countedLabel": "Thực đếm",
+    "brokenLabel": "Hỏng",
+    "misplacedRoomLabel": "Phòng thực tế (nếu sai vị trí)",
+    "status": {
+      "OPEN": "Đang kiểm",
+      "SUBMITTED": "Chờ duyệt áp dụng",
+      "APPLIED": "Đã áp dụng",
+      "CANCELLED": "Đã hủy"
+    },
+    "result": {
+      "UNCOUNTED": "Chưa kiểm",
+      "OK": "Đủ",
+      "MISSING": "Thiếu",
+      "FAULTY": "Hỏng",
+      "MISPLACED": "Sai vị trí",
+      "EXTRA": "Thừa"
+    }
+  },
+  "notifications": {
+    "title": "Thông báo",
+    "markAllRead": "Đánh dấu tất cả đã đọc",
+    "markRead": "Đã đọc",
+    "empty": "Không có thông báo nào.",
+    "unreadCount": "{count} chưa đọc",
+    "types": {
+      "FAULT_NEW": "Báo hỏng mới tại {locationCode} ({count} lượt)",
+      "FAULT_CORROBORATED": "Báo hỏng đạt đồng thuận tại {locationCode}",
+      "ROOM_THRESHOLD": "Phòng {locationCode} dưới ngưỡng khả dụng ({available})",
+      "INVENTORY_SUBMITTED": "Đợt kiểm kê {locationCode} chờ duyệt áp dụng",
+      "TICKET_ASSIGNED": "Phiếu sửa chữa {code} được giao cho bạn",
+      "TICKET_STATUS": "Phiếu sửa chữa {code} chuyển trạng thái {status}",
+      "ALLOCATION_REQUEST_NEW": "Có đề nghị mượn phòng mới",
+      "ALLOCATION_REQUEST_DECIDED": "Đề nghị mượn phòng đã được xử lý"
+    }
   },
   "qr": {
     "title": "Quản lý & In tem QR",

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { headers } from "next/headers";
-import { AlertCircle, ArrowRight, Building2, Grid3X3, Monitor, QrCode } from "lucide-react";
+import { AlertCircle, ArrowRight, Building2, ClipboardCheck, Grid3X3, Monitor, QrCode } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,6 +13,7 @@ import {
 } from "@/lib/rate-limit";
 import { can } from "@/modules/auth/service";
 import { getServerSessionUser } from "@/modules/auth/session";
+import { findOpenInventorySessionForLocation } from "@/modules/inventory/service";
 import { listIssueTypes } from "@/modules/maintenance/service";
 import { PublicFaultForm } from "@/modules/maintenance/ui/public-fault-form";
 import { resolvePublicToken } from "@/modules/qr/service";
@@ -93,6 +94,7 @@ export default async function PublicQrPage({
   const sessionUser = await getServerSessionUser().catch(() => null);
   let manageHref: string | null = null;
   let seatLayoutHref: string | null = null;
+  let inventoryHref: string | null = null;
   const targetLocationId = resolved.kind === "ASSET" ? resolved.locationId : resolved.id;
 
   if (sessionUser && sessionUser.organizationId === resolved.organizationId) {
@@ -108,12 +110,22 @@ export default async function PublicQrPage({
       }
     }
 
-    const [canLocRead, canReportHere] = await Promise.all([
+    const [canLocRead, canReportHere, canPerformInv] = await Promise.all([
       can(sessionUser, "location.read", targetLocationId),
       can(sessionUser, "fault.report", targetLocationId),
+      can(sessionUser, "inventory.perform", targetLocationId),
     ]);
     if ((canLocRead || canReportHere) && targetLocationId) {
       seatLayoutHref = `/rooms/${targetLocationId}/seats`;
+    }
+    if (canPerformInv && targetLocationId) {
+      const openInv = await findOpenInventorySessionForLocation(
+        resolved.organizationId,
+        targetLocationId
+      );
+      if (openInv) {
+        inventoryHref = `/inventory/${openInv.id}`;
+      }
     }
   }
 
@@ -208,6 +220,16 @@ export default async function PublicQrPage({
             issueTypes={issueTypes}
             isAuthenticated={Boolean(sessionUser)}
           />
+
+          {inventoryHref ? (
+            <Link
+              href={inventoryHref}
+              className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-input bg-card px-4 text-sm font-medium hover:bg-accent"
+            >
+              <ClipboardCheck className="h-4 w-4" />
+              {t("openInventoryFromQr")}
+            </Link>
+          ) : null}
 
           {seatLayoutHref ? (
             <Link

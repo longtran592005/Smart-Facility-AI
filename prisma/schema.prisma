@@ -31,6 +31,22 @@ enum FaultSource {
   CHAT_FUTURE
 }
 
+enum InventorySessionStatus {
+  OPEN
+  SUBMITTED
+  APPLIED
+  CANCELLED
+}
+
+enum InventoryRecordResult {
+  OK
+  MISSING
+  FAULTY
+  MISPLACED
+  EXTRA
+  UNCOUNTED
+}
+
 model Organization {
   id        String   @id @default(cuid())
   code      String   @unique
@@ -64,6 +80,9 @@ model Organization {
   seatPositions     SeatPosition[]
   assetGroups       AssetGroup[]
   blobUploads       BlobUpload[]
+  inventorySessions InventorySession[]
+  inventoryRecords  InventoryRecord[]
+  notifications     Notification[]
   assetGroupMembers AssetGroupMember[]
 
   @@map("organizations")
@@ -110,8 +129,12 @@ model User {
   accounts       Account[]
   userScopes     UserScope[]
   assetMovements AssetMovement[] @relation("PerformedMovements")
-  auditLogs      AuditLog[]      @relation("AuditActor")
-  faultReports   FaultReport[]   @relation("FaultReporter")
+  auditLogs          AuditLog[]         @relation("AuditActor")
+  faultReports       FaultReport[]      @relation("FaultReporter")
+  createdInventories InventorySession[] @relation("InventoryCreatedBy")
+  submittedInventories InventorySession[] @relation("InventorySubmittedBy")
+  appliedInventories InventorySession[] @relation("InventoryAppliedBy")
+  notifications      Notification[]
 
   @@index([organizationId])
   @@index([departmentId])
@@ -349,9 +372,12 @@ model Location {
   assetStocks   AssetStock[]
   movementsFrom AssetMovement[] @relation("MovementFromLocation")
   movementsTo   AssetMovement[] @relation("MovementToLocation")
-  faultReports  FaultReport[]
-  seatLayout    SeatLayout?
-  assetGroups   AssetGroup[]
+  faultReports         FaultReport[]
+  seatLayout           SeatLayout?
+  assetGroups          AssetGroup[]
+  inventorySessions    InventorySession[]
+  inventoryRecords     InventoryRecord[] @relation("InventoryRecordLocation")
+  misplacedRecords     InventoryRecord[] @relation("InventoryMisplacedLocation")
 
   @@unique([organizationId, parentId, code])
   @@unique([organizationId, path])
@@ -382,9 +408,10 @@ model AssetCategory {
   assets            Asset[]
   assetStocks       AssetStock[]
   assetMovements    AssetMovement[]
-  roomTemplateItems RoomTemplateItem[]
-  faultReportItems  FaultReportItem[]
-  thresholdLocations Location[]        @relation("LocationThresholdCategory")
+  roomTemplateItems  RoomTemplateItem[]
+  faultReportItems   FaultReportItem[]
+  thresholdLocations Location[]         @relation("LocationThresholdCategory")
+  inventoryRecords   InventoryRecord[]
 
   @@unique([organizationId, code])
   @@unique([id, organizationId])
@@ -412,8 +439,9 @@ model Asset {
   location       Location        @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
   assetMovements AssetMovement[]
   faultItems     FaultReportItem[]
-  seatPosition   SeatPosition?
-  groupMembers   AssetGroupMember[]
+  seatPosition     SeatPosition?
+  groupMembers     AssetGroupMember[]
+  inventoryRecords InventoryRecord[]
 
   @@unique([organizationId, assetCode])
   @@unique([id, organizationId])
@@ -746,4 +774,82 @@ model BlobUpload {
   @@index([organizationId, usedAt, createdAt])
   @@index([deviceHash])
   @@map("blob_uploads")
+}
+
+model InventorySession {
+  id             String                 @id @default(cuid())
+  organizationId String                 @map("organization_id")
+  locationId     String                 @map("location_id")
+  status         InventorySessionStatus @default(OPEN)
+  createdById    String                 @map("created_by")
+  submittedById  String?                @map("submitted_by")
+  appliedById    String?                @map("applied_by")
+  note           String?
+  submittedAt    DateTime?              @map("submitted_at")
+  appliedAt      DateTime?              @map("applied_at")
+  cancelledAt    DateTime?              @map("cancelled_at")
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  location     Location          @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    User              @relation("InventoryCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  submittedBy  User?             @relation("InventorySubmittedBy", fields: [submittedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  appliedBy    User?             @relation("InventoryAppliedBy", fields: [appliedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  records      InventoryRecord[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status])
+  @@index([locationId, status])
+  @@map("inventory_sessions")
+}
+
+model InventoryRecord {
+  id                  String                @id @default(cuid())
+  organizationId      String                @map("organization_id")
+  sessionId           String                @map("session_id")
+  locationId          String                @map("location_id")
+  assetId             String?               @map("asset_id")
+  categoryId          String                @map("category_id")
+  expectedQty         Int                   @map("expected_qty")
+  expectedBrokenQty   Int?                  @map("expected_broken_qty")
+  expectedStatus      String?               @map("expected_status")
+  countedQty          Int?                  @map("counted_qty")
+  countedBrokenQty    Int?                  @map("counted_broken_qty")
+  result              InventoryRecordResult @default(UNCOUNTED)
+  misplacedLocationId String?               @map("misplaced_location_id")
+  note                String?
+  createdAt           DateTime              @default(now()) @map("created_at")
+  updatedAt           DateTime              @updatedAt @map("updated_at")
+
+  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  session           InventorySession @relation(fields: [sessionId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  location          Location         @relation("InventoryRecordLocation", fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  asset             Asset?           @relation(fields: [assetId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  category          AssetCategory    @relation(fields: [categoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  misplacedLocation Location?        @relation("InventoryMisplacedLocation", fields: [misplacedLocationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId, sessionId])
+  @@index([sessionId, locationId])
+  @@index([assetId])
+  @@map("inventory_records")
+}
+
+model Notification {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  userId         String    @map("user_id")
+  type           String
+  payload        Json
+  dedupeKey      String    @map("dedupe_key")
+  count          Int       @default(1)
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@index([organizationId, userId, readAt, createdAt])
+  @@map("notifications")
 }

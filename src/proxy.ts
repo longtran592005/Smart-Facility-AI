@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 
-const PUBLIC_PATHS = ["/login", "/api/auth", "/q", "/scan", "/api/public"];
+const PUBLIC_PATHS = ["/login", "/api/auth", "/q", "/scan", "/api/public", "/api/cron"];
 
 /**
  * Proxy biên mạng (Next.js 16): chỉ kiểm tra sự tồn tại của session cookie để điều hướng sớm.

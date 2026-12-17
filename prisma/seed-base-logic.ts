@@ -476,6 +476,23 @@ export async function runBaseSeed(
     });
   }
 
+  const existingInventoryConfig = await store.getAppSetting(org.id, "inventory_config");
+  if (!existingInventoryConfig) {
+    await store.upsertAppSetting(org.id, "inventory_config", {
+      maxRecordsPerSession: 2000,
+    });
+  }
+
+  const existingRetentionConfig = await store.getAppSetting(org.id, "retention_config");
+  if (!existingRetentionConfig) {
+    await store.upsertAppSetting(org.id, "retention_config", {
+      unusedBlobRetentionDays: 1,
+      closedAttachmentRetentionDays: 90,
+      rejectedAnonAttachmentRetentionDays: 7,
+      readNotificationRetentionDays: 60,
+    });
+  }
+
   // 4. LocationTypes
   for (const lt of BASE_LOCATION_TYPES) {
     await store.upsertLocationType({

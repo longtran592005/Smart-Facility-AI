@@ -2,7 +2,9 @@ import crypto from "node:crypto";
 import { put } from "@vercel/blob";
 import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
 import {
+  buildIpRateLimitKey,
   checkPublicFaultRateLimits,
   getRateLimitConfig,
   hashWithSalt,
@@ -38,14 +40,42 @@ export async function POST(request: Request) {
     }
 
     const [headersList, cookieStore] = await Promise.all([headers(), cookies()]);
-    const rawDeviceId = cookieStore.get(DEVICE_COOKIE_NAME)?.value ?? "anon";
-    const deviceHash = hashWithSalt("dev", rawDeviceId);
+    let rawDeviceId = cookieStore.get(DEVICE_COOKIE_NAME)?.value;
+    let shouldSetCookie = false;
+    if (!rawDeviceId || rawDeviceId.length < 16) {
+      rawDeviceId = crypto.randomUUID();
+      shouldSetCookie = true;
+    }
 
-    const config = await getRateLimitConfig();
+    const deviceHash = hashWithSalt("dev", rawDeviceId);
+    const ipKeyInfo = buildIpRateLimitKey(headersList);
+    const ipHash = ipKeyInfo.isFallback ? null : ipKeyInfo.key;
+
+    const formData = await request.formData();
+    const locationId = formData.get("locationId");
+    if (typeof locationId !== "string" || !locationId.trim()) {
+      return NextResponse.json(
+        { error: "Thiếu mã phòng/vị trí cho tệp ảnh." },
+        { status: 400 }
+      );
+    }
+
+    const location = await prisma.location.findUnique({
+      where: { id: locationId.trim() },
+      select: { id: true, organizationId: true },
+    });
+    if (!location) {
+      return NextResponse.json(
+        { error: "Không tìm thấy phòng/vị trí." },
+        { status: 404 }
+      );
+    }
+
+    const config = await getRateLimitConfig(location.organizationId);
     const rateCheck = await checkPublicFaultRateLimits({
       headersList,
       deviceHash,
-      targetKey: "upload",
+      targetKey: `upload:${location.id}`,
       config,
     });
 
@@ -56,7 +86,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const formData = await request.formData();
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return NextResponse.json(
@@ -84,20 +113,41 @@ export async function POST(request: Request) {
     }
 
     const ext = getExtensionForMime(file.type);
-    const pathname = `faults/${crypto.randomUUID()}.${ext}`;
+    const pathname = `${location.organizationId}/faults/${crypto.randomUUID()}.${ext}`;
     const blob = await put(pathname, file, {
       access: "public",
       contentType: file.type,
     });
 
-    return NextResponse.json(
-      {
+    const uploadRecord = await prisma.blobUpload.create({
+      data: {
+        organizationId: location.organizationId,
         blobUrl: blob.url,
+        pathname: blob.pathname,
         sizeBytes: file.size,
         contentType: file.type,
+        deviceHash,
+        ipHash,
       },
-      { status: 201 }
-    );
+      select: {
+        id: true,
+        blobUrl: true,
+        sizeBytes: true,
+        contentType: true,
+      },
+    });
+
+    const response = NextResponse.json(uploadRecord, { status: 201 });
+    if (shouldSetCookie) {
+      response.cookies.set(DEVICE_COOKIE_NAME, rawDeviceId, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 365,
+      });
+    }
+    return response;
   } catch (error) {
     console.error("[api/public/upload] unexpected error:", error);
     return NextResponse.json(

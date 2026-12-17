@@ -73,11 +73,17 @@ export const submitFaultReportSchema = z
       .max(50, "Tối đa 50 nhóm thiết bị số lượng trong một báo cáo")
       .optional()
       .default([]),
-    attachments: z
-      .array(faultAttachmentInputSchema)
+    attachmentIds: z
+      .array(z.string().trim().min(1, "Mã tệp đính kèm không hợp lệ"))
       .max(3, "Tối đa 3 ảnh đính kèm")
       .optional()
       .default([]),
+    idempotencyKey: z
+      .string()
+      .trim()
+      .min(8, "Khóa idempotency không hợp lệ")
+      .max(128, "Khóa idempotency quá dài")
+      .optional(),
     source: z.enum(FAULT_SOURCE_VALUES).optional().default("WEB"),
     honeypot: z.string().optional().default(""),
   })
@@ -174,15 +180,30 @@ export const updateSeatLayoutSchema = z
     }
   });
 
-export const updateRoomThresholdSchema = z.object({
-  locationId: z.string().trim().min(1, "Thiếu mã phòng"),
-  minAvailableThreshold: z
-    .number()
-    .int("Ngưỡng phải là số nguyên")
-    .min(0, "Ngưỡng không được âm")
-    .max(5000, "Ngưỡng không hợp lệ")
-    .nullable(),
-});
+export const updateRoomThresholdSchema = z
+  .object({
+    locationId: z.string().trim().min(1, "Thiếu mã phòng"),
+    minAvailableThreshold: z
+      .number()
+      .int("Ngưỡng phải là số nguyên")
+      .min(0, "Ngưỡng không được âm")
+      .max(5000, "Ngưỡng không hợp lệ")
+      .nullable(),
+    minAvailableCategoryId: z
+      .string()
+      .trim()
+      .min(1, "Thiếu mã loại tài sản")
+      .nullable(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.minAvailableThreshold !== null && !data.minAvailableCategoryId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Vui lòng chọn loại tài sản khi đặt ngưỡng cảnh báo tối thiểu",
+        path: ["minAvailableCategoryId"],
+      });
+    }
+  });
 
 export type SubmitFaultReportInput = z.infer<typeof submitFaultReportSchema>;
 export type UpdateFaultStatusInput = z.infer<typeof updateFaultStatusSchema>;

@@ -63,6 +63,7 @@ model Organization {
   seatLayouts       SeatLayout[]
   seatPositions     SeatPosition[]
   assetGroups       AssetGroup[]
+  blobUploads       BlobUpload[]
   assetGroupMembers AssetGroupMember[]
 
   @@map("organizations")
@@ -331,16 +332,18 @@ model Location {
   attributes        Json     @default("{}")
   status                String
   needsVerification     Boolean  @default(false) @map("needs_verification")
-  publicToken           String?  @unique @map("public_token")
-  minAvailableThreshold Int?     @map("min_available_threshold")
-  createdAt             DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  publicToken             String?  @unique @map("public_token")
+  minAvailableThreshold   Int?     @map("min_available_threshold")
+  minAvailableCategoryId  String?  @map("min_available_category_id")
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
 
-  organization  Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  parent        Location?       @relation("LocationHierarchy", fields: [parentId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  children      Location[]      @relation("LocationHierarchy")
-  locationType  LocationType    @relation(fields: [typeId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  roomType      RoomType?       @relation(fields: [roomTypeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  organization         Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  parent               Location?       @relation("LocationHierarchy", fields: [parentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  children             Location[]      @relation("LocationHierarchy")
+  locationType         LocationType    @relation(fields: [typeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  roomType             RoomType?       @relation(fields: [roomTypeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  minAvailableCategory AssetCategory?  @relation("LocationThresholdCategory", fields: [minAvailableCategoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
   userScopes    UserScope[]
   assets        Asset[]
   assetStocks   AssetStock[]
@@ -381,6 +384,7 @@ model AssetCategory {
   assetMovements    AssetMovement[]
   roomTemplateItems RoomTemplateItem[]
   faultReportItems  FaultReportItem[]
+  thresholdLocations Location[]        @relation("LocationThresholdCategory")
 
   @@unique([organizationId, code])
   @@unique([id, organizationId])
@@ -575,6 +579,8 @@ model FaultReport {
   locationId     String      @map("location_id")
   reporterUserId String?     @map("reporter_user_id")
   deviceHash     String      @map("device_hash")
+  ipHash         String?     @map("ip_hash")
+  idempotencyKey String?     @map("idempotency_key")
   issueTypeId    String      @map("issue_type_id")
   description    String      @default("")
   trust          FaultTrust
@@ -593,8 +599,10 @@ model FaultReport {
   attachments  FaultAttachment[]
 
   @@unique([id, organizationId])
+  @@unique([organizationId, idempotencyKey])
   @@index([organizationId, createdAt])
   @@index([locationId, status])
+  @@index([locationId, createdAt])
   @@index([deviceHash, issueTypeId, createdAt])
   @@map("fault_reports")
 }
@@ -718,4 +726,24 @@ model AssetGroupMember {
   @@index([organizationId])
   @@index([assetId])
   @@map("asset_group_members")
+}
+
+model BlobUpload {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  blobUrl        String    @map("blob_url")
+  pathname       String
+  sizeBytes      Int       @map("size_bytes")
+  contentType    String    @map("content_type")
+  deviceHash     String    @map("device_hash")
+  ipHash         String?   @map("ip_hash")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  usedAt         DateTime? @map("used_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, usedAt, createdAt])
+  @@index([deviceHash])
+  @@map("blob_uploads")
 }

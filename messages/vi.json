@@ -269,7 +269,7 @@
     "descriptionLabel": "Mô tả thêm (tùy chọn, tối đa 500 ký tự)",
     "descriptionPlaceholder": "Ví dụ: Máy không lên nguồn, màn hình chớp nháy...",
     "selectBulkCategory": "Chọn loại thiết bị cần báo hỏng",
-    "bulkQuantityLabel": "Số lượng hỏng",
+    "bulkQuantityLabel": "Số lượng đang hỏng trong phòng",
     "selectAssetsHint": "Hoặc chọn thiết bị định danh trong phòng:",
     "noAssetsInRoom": "Chưa có thiết bị định danh hoặc số lượng trong phòng này.",
     "attachmentLabel": "Ảnh minh họa (tùy chọn, tối đa {max} ảnh)",
@@ -318,6 +318,7 @@
       "RIGHT_TO_LEFT": "Từ phải sang trái"
     },
     "thresholdLabel": "Ngưỡng cảnh báo tối thiểu",
+    "thresholdCategoryLabel": "Loại thiết bị áp dụng ngưỡng",
     "thresholdPlaceholder": "Để trống nếu không cảnh báo",
     "saveThreshold": "Lưu ngưỡng",
     "swapInstruction": "Chọn 2 ô bất kỳ ở chế độ chỉnh sửa để hoán đổi vị trí hoặc gán máy vào ô trống.",

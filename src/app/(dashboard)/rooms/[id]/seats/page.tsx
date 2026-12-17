@@ -76,6 +76,7 @@ export default async function RoomSeatsPage({
         items: r.items,
       }))}
       issueTypes={data.issueTypes}
+      categories={data.categories}
       unverifiedAssetIds={data.unverifiedAssetIds}
       stats={data.stats}
       permissions={data.permissions}

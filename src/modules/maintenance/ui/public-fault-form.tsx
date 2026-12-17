@@ -27,6 +27,7 @@ interface RoomAssetOption {
 }
 
 interface UploadedAttachment {
+  id: string;
   blobUrl: string;
   sizeBytes: number;
   contentType: "image/jpeg" | "image/png" | "image/webp";
@@ -112,6 +113,11 @@ export function PublicFaultForm({
   const [description, setDescription] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}_${Math.random().toString(36).slice(2)}`
+  );
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -143,6 +149,7 @@ export function PublicFaultForm({
       const compressed = await compressImageInBrowser(file);
       const formData = new FormData();
       formData.append("file", compressed);
+      formData.append("locationId", locationId);
 
       const res = await fetch("/api/public/upload", {
         method: "POST",
@@ -156,6 +163,7 @@ export function PublicFaultForm({
       setAttachments((prev) => [
         ...prev,
         {
+          id: json.id,
           blobUrl: json.blobUrl,
           sizeBytes: json.sizeBytes,
           contentType: json.contentType,
@@ -185,7 +193,8 @@ export function PublicFaultForm({
           selectedBulkCategoryId
             ? [{ categoryId: selectedBulkCategoryId, quantity: bulkQuantity }]
             : [],
-        attachments,
+        attachmentIds: attachments.map((a) => a.id),
+        idempotencyKey,
         source: "QR" as const,
         honeypot,
       };
@@ -245,6 +254,11 @@ export function PublicFaultForm({
             setResultInfo(null);
             setDescription("");
             setAttachments([]);
+            setIdempotencyKey(
+              typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                ? crypto.randomUUID()
+                : `${Date.now()}_${Math.random().toString(36).slice(2)}`
+            );
           }}
         >
           {t("reportAnother")}

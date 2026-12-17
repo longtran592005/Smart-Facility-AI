@@ -27,3 +27,6 @@ RETURNING "count"
 ## 3. Giảm ghi DB khi bị spam & dọn dữ liệu
 - Khi `count` chạm trần `cap = limit + 1`, điều kiện `WHERE count < cap` ngăn ghi đĩa tiếp tục cho các request vượt ngưỡng liên tiếp.
 - Cron hằng ngày xóa các bản ghi `rate_limits` cũ hơn `retentionDays` (mặc định 2 ngày).
+- **Hạn chế đối với đồng thuận ẩn danh (Corroboration)**:
+  - Trên mạng Wi-Fi dùng chung của trường/phòng máy, nhiều sinh viên dùng chung một IP public (`ip_hash` giống nhau), nên điều kiện `minDistinctIps >= 2` có thể yêu cầu có thêm thiết bị từ mạng khác (ví dụ 4G/5G) hoặc chờ nhân viên xác nhận thủ công (`fault.manage`).
+  - Cookie `sf_device_id` lưu ở trình duyệt nên người dùng có thể xóa cookie hoặc mở tab ẩn danh để đổi `device_hash`; vì vậy hệ thống kết hợp cả ngưỡng `minDistinctIps` (trừ nhánh `ip:no-trusted-ip`) và `thresholdDevices` để chống giả mạo đồng thuận.

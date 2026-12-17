@@ -456,11 +456,23 @@ export async function runBaseSeed(
   }
 
   // Cấu hình xác thực báo hỏng ẩn danh (mục 15 AGENTS.md)
-  const existingCorroborate = await store.getAppSetting(org.id, "corroborate_config");
-  if (!existingCorroborate) {
+  const existingCorroborate = (await store.getAppSetting(
+    org.id,
+    "corroborate_config"
+  )) as { thresholdDevices?: number; minDistinctIps?: number; windowHours?: number } | null;
+  if (!existingCorroborate || typeof existingCorroborate.minDistinctIps !== "number") {
     await store.upsertAppSetting(org.id, "corroborate_config", {
-      thresholdDevices: 3,
-      windowHours: 24,
+      thresholdDevices: existingCorroborate?.thresholdDevices ?? 3,
+      minDistinctIps: existingCorroborate?.minDistinctIps ?? 2,
+      windowHours: existingCorroborate?.windowHours ?? 24,
+    });
+  }
+
+  const existingAnonLimits = await store.getAppSetting(org.id, "anonymous_fault_limits");
+  if (!existingAnonLimits) {
+    await store.upsertAppSetting(org.id, "anonymous_fault_limits", {
+      maxAssets: 10,
+      maxBulkItems: 5,
     });
   }
 

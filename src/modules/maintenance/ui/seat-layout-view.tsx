@@ -52,6 +52,7 @@ interface SeatLayoutViewProps {
     code: string;
     name: string;
     minAvailableThreshold: number | null;
+    minAvailableCategoryId: string | null;
   };
   initialLayout: {
     id: string;
@@ -65,6 +66,7 @@ interface SeatLayoutViewProps {
   assets: SeatAsset[];
   pendingReports: PendingReportItem[];
   issueTypes: Array<{ id: string; code: string; name: string }>;
+  categories: Array<{ id: string; code: string; name: string }>;
   unverifiedAssetIds: string[];
   stats: { total: number; available: number };
   permissions: {
@@ -85,6 +87,7 @@ export function SeatLayoutView({
   assets,
   pendingReports,
   issueTypes,
+  categories,
   unverifiedAssetIds,
   stats,
   permissions,
@@ -129,6 +132,9 @@ export function SeatLayoutView({
     location.minAvailableThreshold !== null
       ? String(location.minAvailableThreshold)
       : ""
+  );
+  const [thresholdCategoryId, setThresholdCategoryId] = useState<string>(
+    location.minAvailableCategoryId ?? categories[0]?.id ?? ""
   );
   const [savingThreshold, setSavingThreshold] = useState(false);
 
@@ -302,7 +308,7 @@ export function SeatLayoutView({
       description,
       assetIds: selectedAssetIds,
       bulkItems: [],
-      attachments: [],
+      attachmentIds: [],
       source: "WEB",
       honeypot: "",
     });
@@ -348,9 +354,12 @@ export function SeatLayoutView({
     setFeedback(null);
     const parsed =
       thresholdInput.trim() === "" ? null : Math.max(0, Number(thresholdInput));
+    const finalThreshold = Number.isNaN(parsed) ? null : parsed;
     const res = await updateRoomThresholdAction({
       locationId: location.id,
-      minAvailableThreshold: Number.isNaN(parsed) ? null : parsed,
+      minAvailableThreshold: finalThreshold,
+      minAvailableCategoryId:
+        finalThreshold === null ? null : thresholdCategoryId || null,
     });
     setSavingThreshold(false);
     if (!res.ok) {
@@ -582,6 +591,23 @@ export function SeatLayoutView({
                   value={thresholdInput}
                   onChange={(e) => setThresholdInput(e.target.value)}
                 />
+              </div>
+              <div className="w-56">
+                <label className="text-xs font-medium text-muted-foreground">
+                  {t("thresholdCategoryLabel")}
+                </label>
+                <select
+                  value={thresholdCategoryId}
+                  onChange={(e) => setThresholdCategoryId(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  <option value="">--</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
               </div>
               <Button
                 type="button"

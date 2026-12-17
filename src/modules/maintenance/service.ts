@@ -1,7 +1,14 @@
 import type { Prisma } from "@prisma/client";
 import { recordAuditLog } from "@/lib/audit";
+import {
+  ASSET_STATUS,
+  FAULT_STATUS,
+  FAULT_TRUST,
+  MOVEMENT_TYPE,
+} from "@/lib/constants";
 import { prisma } from "@/lib/db";
 import {
+  buildIpRateLimitKey,
   checkPublicFaultRateLimits,
   getRateLimitConfig,
   type RateLimitConfig,
@@ -40,12 +47,24 @@ export class MaintenanceServiceError extends Error {
 
 export interface CorroborateConfig {
   thresholdDevices: number;
+  minDistinctIps: number;
   windowHours: number;
 }
 
 export const DEFAULT_CORROBORATE_CONFIG: CorroborateConfig = {
   thresholdDevices: 3,
+  minDistinctIps: 2,
   windowHours: 24,
+};
+
+export interface AnonymousFaultLimits {
+  maxAssets: number;
+  maxBulkItems: number;
+}
+
+export const DEFAULT_ANONYMOUS_FAULT_LIMITS: AnonymousFaultLimits = {
+  maxAssets: 10,
+  maxBulkItems: 5,
 };
 
 export interface FaultLocationRecord {
@@ -55,6 +74,7 @@ export interface FaultLocationRecord {
   name: string;
   status: string;
   minAvailableThreshold: number | null;
+  minAvailableCategoryId: string | null;
 }
 
 export interface FaultAssetRecord {
@@ -82,6 +102,8 @@ export interface FaultReportRecord {
   locationId: string;
   reporterUserId: string | null;
   deviceHash: string;
+  ipHash: string | null;
+  idempotencyKey: string | null;
   issueTypeId: string;
   description: string;
   trust: "VERIFIED" | "UNVERIFIED" | "CORROBORATED" | "REJECTED";
@@ -93,18 +115,34 @@ export interface FaultReportRecord {
   closedAt: Date | null;
 }
 
-export interface FaultReportItemRecord {
+export interface BlobUploadRecord {
   id: string;
   organizationId: string;
-  reportId: string;
-  assetId: string | null;
-  categoryId: string;
-  quantity: number;
+  blobUrl: string;
+  pathname: string;
+  sizeBytes: number;
+  contentType: string;
+  deviceHash: string;
+  usedAt: Date | null;
+}
+
+export interface DuplicateCheckResult {
+  existingReportId: string;
+  existingTrust: "VERIFIED" | "UNVERIFIED" | "CORROBORATED" | "REJECTED";
+  existingStatus: "NEW" | "ACKNOWLEDGED" | "FIXED" | "REJECTED";
+  existingDescription: string;
+  coveredAssetIds: string[];
+  coveredBulkQuantities: Map<string, number>;
 }
 
 export interface FaultStoreTx {
   scopeStore: AuthScopeStore;
+  acquireLocationFaultLock(locationId: string): Promise<void>;
   findLocationById(locationId: string): Promise<FaultLocationRecord | null>;
+  findReportByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string
+  ): Promise<FaultReportRecord | null>;
   findIssueTypeById(
     organizationId: string,
     issueTypeId: string
@@ -119,7 +157,14 @@ export interface FaultStoreTx {
     locationId: string,
     categoryIds: string[]
   ): Promise<FaultStockRecord[]>;
+  findAvailableBlobUploads(params: {
+    organizationId: string;
+    deviceHash: string;
+    uploadIds: string[];
+  }): Promise<BlobUploadRecord[]>;
+  markBlobUploadsUsed(uploadIds: string[], usedAt: Date): Promise<void>;
   getCorroborateConfig(organizationId: string): Promise<CorroborateConfig>;
+  getAnonymousFaultLimits(organizationId: string): Promise<AnonymousFaultLimits>;
   findDuplicateAnonymousReport(params: {
     organizationId: string;
     locationId: string;
@@ -128,13 +173,15 @@ export interface FaultStoreTx {
     since: Date;
     assetIds: string[];
     bulkCategoryIds: string[];
-  }): Promise<FaultReportRecord | null>;
+  }): Promise<DuplicateCheckResult | null>;
   updateReportDescription(reportId: string, description: string): Promise<void>;
   createFaultReport(params: {
     organizationId: string;
     locationId: string;
     reporterUserId: string | null;
     deviceHash: string;
+    ipHash: string | null;
+    idempotencyKey: string | null;
     issueTypeId: string;
     description: string;
     trust: "VERIFIED" | "UNVERIFIED" | "CORROBORATED" | "REJECTED";
@@ -148,11 +195,11 @@ export interface FaultStoreTx {
     assetIds: string[];
     fromStatus: string;
     toStatus: string;
-  }): Promise<number>;
-  incrementStockBrokenQuantity(params: {
+  }): Promise<Array<{ id: string; categoryId: string }>>;
+  updateStockBrokenQuantityObserved(params: {
     stockId: string;
-    delta: number;
-  }): Promise<void>;
+    observedBrokenCount: number;
+  }): Promise<number>;
   createAssetMovements(
     movements: Array<{
       organizationId: string;
@@ -174,6 +221,7 @@ export interface FaultStoreTx {
     Array<{
       reportId: string;
       deviceHash: string;
+      ipHash: string | null;
       trust: string;
       assetId: string;
     }>
@@ -187,15 +235,17 @@ export interface FaultStoreTx {
     Array<{
       reportId: string;
       deviceHash: string;
+      ipHash: string | null;
       trust: string;
       categoryId: string;
       quantity: number;
     }>
   >;
   upgradeReportsToCorroborated(reportIds: string[]): Promise<void>;
-  countActiveSerializedAssets(
+  countActiveSerializedAssetsByCategory(
     organizationId: string,
-    locationId: string
+    locationId: string,
+    categoryId: string
   ): Promise<number>;
   writeAuditLog(params: {
     organizationId: string;
@@ -221,6 +271,7 @@ export interface FaultReportStore {
 export interface SubmitFaultReportContext {
   user: AuthUserContext | null;
   deviceHash: string;
+  ipHash?: string | null;
   headersList?: { get(name: string): string | null };
   now?: Date;
 }
@@ -236,14 +287,87 @@ export interface SubmitFaultReportResult {
   availableCount: number | null;
 }
 
-function sameIdSet(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false;
-  const setA = new Set(a);
-  if (setA.size !== b.length) return false;
-  for (const item of b) {
-    if (!setA.has(item)) return false;
+/**
+ * Tìm các đối tượng (máy định danh / nhóm số lượng) đã được cùng thiết bị báo trong cửa sổ 24h
+ * để tránh trùng lặp hoàn toàn, nhưng vẫn giữ lại các máy mới khi chỉ trùng một phần (VD: báo 1-10 rồi báo 5-15).
+ */
+export async function findDuplicateAnonymousReport(
+  prismaTx: Prisma.TransactionClient,
+  params: {
+    organizationId: string;
+    locationId: string;
+    deviceHash: string;
+    issueTypeId: string;
+    since: Date;
+    assetIds: string[];
+    bulkCategoryIds: string[];
   }
-  return true;
+): Promise<DuplicateCheckResult | null> {
+  const candidates = await prismaTx.faultReport.findMany({
+    where: {
+      organizationId: params.organizationId,
+      locationId: params.locationId,
+      deviceHash: params.deviceHash,
+      issueTypeId: params.issueTypeId,
+      createdAt: { gte: params.since },
+      status: { in: [FAULT_STATUS.NEW, FAULT_STATUS.ACKNOWLEDGED] },
+      trust: { in: [FAULT_TRUST.UNVERIFIED, FAULT_TRUST.CORROBORATED] },
+    },
+    include: {
+      items: {
+        select: { assetId: true, categoryId: true, quantity: true },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 25,
+  });
+
+  if (candidates.length === 0) return null;
+
+  const coveredAssetSet = new Set<string>();
+  const coveredBulkQuantities = new Map<string, number>();
+
+  for (const rep of candidates) {
+    for (const item of rep.items) {
+      if (item.assetId) {
+        coveredAssetSet.add(item.assetId);
+      } else {
+        const prev = coveredBulkQuantities.get(item.categoryId) ?? 0;
+        if (item.quantity > prev) {
+          coveredBulkQuantities.set(item.categoryId, item.quantity);
+        }
+      }
+    }
+  }
+
+  const latest = candidates[0];
+  return {
+    existingReportId: latest.id,
+    existingTrust: latest.trust,
+    existingStatus: latest.status,
+    existingDescription: latest.description,
+    coveredAssetIds: Array.from(coveredAssetSet),
+    coveredBulkQuantities,
+  };
+}
+
+/**
+ * Cập nhật `broken_quantity = GREATEST(broken_quantity, observedBrokenCount)` nguyên tử có điều kiện.
+ * Không cộng dồn qua nhiều báo cáo và không để lỗi CHECK rò rỉ ra ngoài.
+ */
+export async function incrementStockBrokenQuantity(
+  prismaTx: Prisma.TransactionClient,
+  params: { stockId: string; observedBrokenCount: number }
+): Promise<number> {
+  const affectedRows = await prismaTx.$executeRaw`
+    UPDATE "asset_stocks"
+    SET "broken_quantity" = GREATEST("broken_quantity", ${params.observedBrokenCount}),
+        "updated_at" = NOW()
+    WHERE "id" = ${params.stockId}
+      AND "broken_quantity" < "quantity"
+      AND ${params.observedBrokenCount} <= "quantity"
+  `;
+  return Number(affectedRows);
 }
 
 export function createPrismaFaultStore(): FaultReportStore {
@@ -263,6 +387,9 @@ export function createPrismaFaultStore(): FaultReportStore {
           const scopeStore = createPrismaScopeStore(prismaTx);
           const tx: FaultStoreTx = {
             scopeStore,
+            async acquireLocationFaultLock(locationId) {
+              await prismaTx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`fault:${locationId}`}))`;
+            },
             async findLocationById(locationId) {
               return prismaTx.location.findUnique({
                 where: { id: locationId },
@@ -273,6 +400,17 @@ export function createPrismaFaultStore(): FaultReportStore {
                   name: true,
                   status: true,
                   minAvailableThreshold: true,
+                  minAvailableCategoryId: true,
+                },
+              });
+            },
+            async findReportByIdempotencyKey(organizationId, idempotencyKey) {
+              return prismaTx.faultReport.findUnique({
+                where: {
+                  organizationId_idempotencyKey: {
+                    organizationId,
+                    idempotencyKey,
+                  },
                 },
               });
             },
@@ -319,6 +457,34 @@ export function createPrismaFaultStore(): FaultReportStore {
                 },
               });
             },
+            async findAvailableBlobUploads({ organizationId, deviceHash, uploadIds }) {
+              if (uploadIds.length === 0) return [];
+              return prismaTx.blobUpload.findMany({
+                where: {
+                  organizationId,
+                  deviceHash,
+                  id: { in: uploadIds },
+                  usedAt: null,
+                },
+                select: {
+                  id: true,
+                  organizationId: true,
+                  blobUrl: true,
+                  pathname: true,
+                  sizeBytes: true,
+                  contentType: true,
+                  deviceHash: true,
+                  usedAt: true,
+                },
+              });
+            },
+            async markBlobUploadsUsed(uploadIds, usedAt) {
+              if (uploadIds.length === 0) return;
+              await prismaTx.blobUpload.updateMany({
+                where: { id: { in: uploadIds }, usedAt: null },
+                data: { usedAt },
+              });
+            },
             async getCorroborateConfig(organizationId) {
               const row = await prismaTx.appSetting.findUnique({
                 where: {
@@ -334,47 +500,39 @@ export function createPrismaFaultStore(): FaultReportStore {
                   typeof val.thresholdDevices === "number" && val.thresholdDevices >= 1
                     ? val.thresholdDevices
                     : DEFAULT_CORROBORATE_CONFIG.thresholdDevices,
+                minDistinctIps:
+                  typeof val.minDistinctIps === "number" && val.minDistinctIps >= 1
+                    ? val.minDistinctIps
+                    : DEFAULT_CORROBORATE_CONFIG.minDistinctIps,
                 windowHours:
                   typeof val.windowHours === "number" && val.windowHours >= 1
                     ? val.windowHours
                     : DEFAULT_CORROBORATE_CONFIG.windowHours,
               };
             },
-            async findDuplicateAnonymousReport(params) {
-              const candidates = await prismaTx.faultReport.findMany({
+            async getAnonymousFaultLimits(organizationId) {
+              const row = await prismaTx.appSetting.findUnique({
                 where: {
-                  organizationId: params.organizationId,
-                  locationId: params.locationId,
-                  deviceHash: params.deviceHash,
-                  issueTypeId: params.issueTypeId,
-                  createdAt: { gte: params.since },
-                  status: { in: ["NEW", "ACKNOWLEDGED"] },
-                  trust: { in: ["UNVERIFIED", "CORROBORATED"] },
-                },
-                include: {
-                  items: {
-                    select: { assetId: true, categoryId: true },
+                  organizationId_key: {
+                    organizationId,
+                    key: "anonymous_fault_limits",
                   },
                 },
-                orderBy: { createdAt: "desc" },
-                take: 10,
               });
-
-              for (const c of candidates) {
-                const cAssets = c.items
-                  .map((i) => i.assetId)
-                  .filter((id): id is string => Boolean(id));
-                const cBulkCats = c.items
-                  .filter((i) => i.assetId === null)
-                  .map((i) => i.categoryId);
-                if (
-                  sameIdSet(cAssets, params.assetIds) &&
-                  sameIdSet(cBulkCats, params.bulkCategoryIds)
-                ) {
-                  return c;
-                }
-              }
-              return null;
+              const val = (row?.value ?? {}) as Partial<AnonymousFaultLimits>;
+              return {
+                maxAssets:
+                  typeof val.maxAssets === "number" && val.maxAssets >= 1
+                    ? val.maxAssets
+                    : DEFAULT_ANONYMOUS_FAULT_LIMITS.maxAssets,
+                maxBulkItems:
+                  typeof val.maxBulkItems === "number" && val.maxBulkItems >= 1
+                    ? val.maxBulkItems
+                    : DEFAULT_ANONYMOUS_FAULT_LIMITS.maxBulkItems,
+              };
+            },
+            async findDuplicateAnonymousReport(params) {
+              return findDuplicateAnonymousReport(prismaTx, params);
             },
             async updateReportDescription(reportId, description) {
               await prismaTx.faultReport.update({
@@ -389,6 +547,8 @@ export function createPrismaFaultStore(): FaultReportStore {
                   locationId: params.locationId,
                   reporterUserId: params.reporterUserId,
                   deviceHash: params.deviceHash,
+                  ipHash: params.ipHash,
+                  idempotencyKey: params.idempotencyKey,
                   issueTypeId: params.issueTypeId,
                   description: params.description,
                   trust: params.trust,
@@ -424,24 +584,22 @@ export function createPrismaFaultStore(): FaultReportStore {
               return created;
             },
             async updateAssetsStatus(params) {
-              if (params.assetIds.length === 0) return 0;
-              const result = await prismaTx.asset.updateMany({
-                where: {
-                  organizationId: params.organizationId,
-                  id: { in: params.assetIds },
-                  status: params.fromStatus,
-                },
-                data: { status: params.toStatus },
-              });
-              return result.count;
+              if (params.assetIds.length === 0) return [];
+              const rows = await prismaTx.$queryRaw<
+                Array<{ id: string; category_id: string }>
+              >`
+                UPDATE "assets"
+                SET "status" = ${params.toStatus},
+                    "updated_at" = NOW()
+                WHERE "organization_id" = ${params.organizationId}
+                  AND "id" = ANY(${params.assetIds}::text[])
+                  AND "status" = ${params.fromStatus}
+                RETURNING "id", "category_id"
+              `;
+              return rows.map((r) => ({ id: r.id, categoryId: r.category_id }));
             },
-            async incrementStockBrokenQuantity(params) {
-              await prismaTx.assetStock.update({
-                where: { id: params.stockId },
-                data: {
-                  brokenQuantity: { increment: params.delta },
-                },
-              });
+            async updateStockBrokenQuantityObserved(params) {
+              return incrementStockBrokenQuantity(prismaTx, params);
             },
             async createAssetMovements(movements) {
               const valid = movements.filter(
@@ -471,8 +629,10 @@ export function createPrismaFaultStore(): FaultReportStore {
                   report: {
                     locationId: params.locationId,
                     createdAt: { gte: params.since },
-                    trust: { in: ["UNVERIFIED", "CORROBORATED"] },
-                    status: { not: "REJECTED" },
+                    trust: {
+                      in: [FAULT_TRUST.UNVERIFIED, FAULT_TRUST.CORROBORATED],
+                    },
+                    status: { not: FAULT_STATUS.REJECTED },
                   },
                 },
                 select: {
@@ -481,6 +641,7 @@ export function createPrismaFaultStore(): FaultReportStore {
                     select: {
                       id: true,
                       deviceHash: true,
+                      ipHash: true,
                       trust: true,
                     },
                   },
@@ -492,6 +653,7 @@ export function createPrismaFaultStore(): FaultReportStore {
                 .map((i) => ({
                   reportId: i.report.id,
                   deviceHash: i.report.deviceHash,
+                  ipHash: i.report.ipHash,
                   trust: i.report.trust,
                   assetId: i.assetId,
                 }));
@@ -506,8 +668,10 @@ export function createPrismaFaultStore(): FaultReportStore {
                   report: {
                     locationId: params.locationId,
                     createdAt: { gte: params.since },
-                    trust: { in: ["UNVERIFIED", "CORROBORATED"] },
-                    status: { not: "REJECTED" },
+                    trust: {
+                      in: [FAULT_TRUST.UNVERIFIED, FAULT_TRUST.CORROBORATED],
+                    },
+                    status: { not: FAULT_STATUS.REJECTED },
                   },
                 },
                 select: {
@@ -517,6 +681,7 @@ export function createPrismaFaultStore(): FaultReportStore {
                     select: {
                       id: true,
                       deviceHash: true,
+                      ipHash: true,
                       trust: true,
                     },
                   },
@@ -526,6 +691,7 @@ export function createPrismaFaultStore(): FaultReportStore {
               return items.map((i) => ({
                 reportId: i.report.id,
                 deviceHash: i.report.deviceHash,
+                ipHash: i.report.ipHash,
                 trust: i.report.trust,
                 categoryId: i.categoryId,
                 quantity: i.quantity,
@@ -536,17 +702,22 @@ export function createPrismaFaultStore(): FaultReportStore {
               await prismaTx.faultReport.updateMany({
                 where: {
                   id: { in: reportIds },
-                  trust: "UNVERIFIED",
+                  trust: FAULT_TRUST.UNVERIFIED,
                 },
-                data: { trust: "CORROBORATED" },
+                data: { trust: FAULT_TRUST.CORROBORATED },
               });
             },
-            async countActiveSerializedAssets(organizationId, locationId) {
+            async countActiveSerializedAssetsByCategory(
+              organizationId,
+              locationId,
+              categoryId
+            ) {
               return prismaTx.asset.count({
                 where: {
                   organizationId,
                   locationId,
-                  status: "ACTIVE",
+                  categoryId,
+                  status: ASSET_STATUS.ACTIVE,
                 },
               });
             },
@@ -574,11 +745,24 @@ export function createPrismaFaultStore(): FaultReportStore {
   };
 }
 
+function resolveEffectiveIpHash(context: SubmitFaultReportContext): string | null {
+  if (context.ipHash !== undefined) {
+    return context.ipHash;
+  }
+  if (!context.headersList) {
+    return null;
+  }
+  const ipKeyInfo = buildIpRateLimitKey(context.headersList);
+  // Khi dùng khóa dự phòng (không có IP tin cậy) -> không tính vào ngưỡng minDistinctIps
+  return ipKeyInfo.isFallback ? null : ipKeyInfo.key;
+}
+
 /**
  * Gửi báo cáo sự cố/hỏng hóc (hỗ trợ cả người đăng nhập lẫn báo hỏng ẩn danh qua QR).
- * - Đăng nhập có `fault.report`: trust = VERIFIED, chuyển ACTIVE -> FAULTY ngay trong cùng transaction.
- * - Ẩn danh: qua rate limit + honeypot, trust = UNVERIFIED, chống trùng trong 24h,
- *   tự động CORROBORATED và đổi trạng thái khi đủ N thiết bị khác nhau trong cửa sổ thời gian.
+ * - Đăng nhập có `fault.report` trong phạm vi: trust = VERIFIED, chuyển ACTIVE -> FAULTY ngay.
+ * - Ẩn danh hoặc người đăng nhập ngoài phạm vi cùng tổ chức: trust = UNVERIFIED,
+ *   lấy khóa tư vấn theo locationId, chống trùng một phần trong 24h,
+ *   đồng thuận khi đạt >= N device_hash VÀ >= M ip_hash tin cậy trong cửa sổ thời gian.
  */
 export async function submitFaultReport(
   rawInput: SubmitFaultReportInput,
@@ -596,7 +780,7 @@ export async function submitFaultReport(
   }
 
   const maxAttachments = context.user ? 3 : 1;
-  if (input.attachments.length > maxAttachments) {
+  if (input.attachmentIds.length > maxAttachments) {
     throw new MaintenanceServiceError(
       context.user
         ? "Mỗi báo cáo chỉ đính kèm tối đa 3 ảnh."
@@ -609,10 +793,10 @@ export async function submitFaultReport(
   const uniqueAssetIds = Array.from(new Set(input.assetIds));
   const mergedBulkMap = new Map<string, number>();
   for (const item of input.bulkItems) {
-    mergedBulkMap.set(
-      item.categoryId,
-      (mergedBulkMap.get(item.categoryId) ?? 0) + item.quantity
-    );
+    const prev = mergedBulkMap.get(item.categoryId) ?? 0;
+    if (item.quantity > prev) {
+      mergedBulkMap.set(item.categoryId, item.quantity);
+    }
   }
   const bulkItems = Array.from(mergedBulkMap.entries()).map(
     ([categoryId, quantity]) => ({ categoryId, quantity })
@@ -620,7 +804,9 @@ export async function submitFaultReport(
   const bulkCategoryIds = bulkItems.map((b) => b.categoryId);
 
   const now = context.now ?? new Date();
+  const effectiveIpHash = resolveEffectiveIpHash(context);
 
+  // Kiểm tra rate limit trước khi vào transaction ghi dữ liệu
   if (!context.user && context.headersList && store.checkPublicRateLimit) {
     const preLocationCheck = await store.runInTransaction((tx) =>
       tx.findLocationById(input.locationId)
@@ -667,18 +853,48 @@ export async function submitFaultReport(
 
     const orgId = location.organizationId;
 
+    // 0.7 Idempotency check
+    if (input.idempotencyKey) {
+      const existingByKey = await tx.findReportByIdempotencyKey(
+        orgId,
+        input.idempotencyKey
+      );
+      if (existingByKey) {
+        return {
+          reportId: existingByKey.id,
+          trust: existingByKey.trust,
+          status: existingByKey.status,
+          deduplicated: true,
+          corroborated: false,
+          thresholdAlert: false,
+          affectedAssetCount: 0,
+          availableCount: null,
+        };
+      }
+    }
+
+    // 0.6 Người đăng nhập cùng tổ chức nhưng ngoài phạm vi fault.report -> xử lý như UNVERIFIED
+    let isVerifiedReporter = false;
     if (context.user) {
-      const allowed = await can(
+      isVerifiedReporter = await can(
         context.user,
         "fault.report",
         location.id,
         tx.scopeStore
       );
-      if (!allowed) {
+    }
+
+    // 0.5 Giới hạn số lượng cho nhánh ẩn danh / ngoài phạm vi
+    if (!isVerifiedReporter) {
+      const anonLimits = await tx.getAnonymousFaultLimits(orgId);
+      if (
+        uniqueAssetIds.length > anonLimits.maxAssets ||
+        bulkItems.length > anonLimits.maxBulkItems
+      ) {
         throw new MaintenanceServiceError(
-          "Bạn không có quyền báo hỏng trong phạm vi phòng này.",
-          403,
-          "FORBIDDEN"
+          `Báo hỏng chưa xác thực chỉ cho phép tối đa ${anonLimits.maxAssets} thiết bị và ${anonLimits.maxBulkItems} nhóm số lượng mỗi lần.`,
+          400,
+          "ANONYMOUS_LIMIT_EXCEEDED"
         );
       }
     }
@@ -714,16 +930,27 @@ export async function submitFaultReport(
       }
       if (item.quantity > stock.quantity) {
         throw new MaintenanceServiceError(
-          "Số lượng báo hỏng vượt quá tổng số lượng hiện có trong phòng.",
+          "Số lượng đang hỏng báo cáo vượt quá tổng số lượng hiện có trong phòng.",
           400,
           "BULK_EXCEEDS_QUANTITY"
         );
       }
-      if (context.user && stock.brokenQuantity + item.quantity > stock.quantity) {
+    }
+
+    // 0.8 Kiểm tra tệp đính kèm qua blob_uploads thuộc cùng tổ chức, deviceHash, chưa sử dụng
+    const uniqueUploadIds = Array.from(new Set(input.attachmentIds));
+    let validatedUploads: BlobUploadRecord[] = [];
+    if (uniqueUploadIds.length > 0) {
+      validatedUploads = await tx.findAvailableBlobUploads({
+        organizationId: orgId,
+        deviceHash: context.deviceHash,
+        uploadIds: uniqueUploadIds,
+      });
+      if (validatedUploads.length !== uniqueUploadIds.length) {
         throw new MaintenanceServiceError(
-          "Tổng số lượng hỏng vượt quá tổng số lượng hiện có trong phòng.",
+          "Ảnh đính kèm không hợp lệ hoặc đã được sử dụng.",
           400,
-          "BULK_EXCEEDS_QUANTITY"
+          "INVALID_ATTACHMENT"
         );
       }
     }
@@ -733,9 +960,14 @@ export async function submitFaultReport(
       now.getTime() - corroborateConfig.windowHours * 60 * 60 * 1000
     );
 
-    // Chống trùng cho báo hỏng ẩn danh: cùng thiết bị + cùng đối tượng + cùng loại lỗi trong 24h
-    if (!context.user) {
-      const duplicate = await tx.findDuplicateAnonymousReport({
+    let effectiveAssetIds = uniqueAssetIds;
+    let effectiveBulkItems = bulkItems;
+
+    // 0.2 Khóa tư vấn theo phòng TRƯỚC khi đọc báo cáo gần đây ở nhánh chưa xác thực
+    if (!isVerifiedReporter) {
+      await tx.acquireLocationFaultLock(location.id);
+
+      const dupResult = await tx.findDuplicateAnonymousReport({
         organizationId: orgId,
         locationId: location.id,
         deviceHash: context.deviceHash,
@@ -745,39 +977,59 @@ export async function submitFaultReport(
         bulkCategoryIds,
       });
 
-      if (duplicate) {
-        if (input.description && input.description !== duplicate.description) {
-          const mergedDesc = [duplicate.description, input.description]
-            .filter(Boolean)
-            .join(" | ")
-            .slice(0, 500);
-          await tx.updateReportDescription(duplicate.id, mergedDesc);
+      if (dupResult) {
+        const coveredAssets = new Set(dupResult.coveredAssetIds);
+        effectiveAssetIds = uniqueAssetIds.filter((id) => !coveredAssets.has(id));
+        effectiveBulkItems = bulkItems.filter((item) => {
+          const prevQty = dupResult.coveredBulkQuantities.get(item.categoryId) ?? 0;
+          return item.quantity > prevQty;
+        });
+
+        if (effectiveAssetIds.length === 0 && effectiveBulkItems.length === 0) {
+          if (
+            input.description &&
+            input.description !== dupResult.existingDescription
+          ) {
+            const mergedDesc = [dupResult.existingDescription, input.description]
+              .filter(Boolean)
+              .join(" | ")
+              .slice(0, 500);
+            await tx.updateReportDescription(dupResult.existingReportId, mergedDesc);
+          }
+          return {
+            reportId: dupResult.existingReportId,
+            trust: dupResult.existingTrust,
+            status: dupResult.existingStatus,
+            deduplicated: true,
+            corroborated: false,
+            thresholdAlert: false,
+            affectedAssetCount: 0,
+            availableCount: null,
+          };
         }
-        return {
-          reportId: duplicate.id,
-          trust: duplicate.trust,
-          status: duplicate.status,
-          deduplicated: true,
-          corroborated: false,
-          thresholdAlert: false,
-          affectedAssetCount: 0,
-          availableCount: null,
-        };
       }
     }
 
-    const initialTrust = context.user ? "VERIFIED" : "UNVERIFIED";
+    const effectiveAssets = assets.filter((a) =>
+      effectiveAssetIds.includes(a.id)
+    );
+    const effectiveBulkCategoryIds = effectiveBulkItems.map((b) => b.categoryId);
+
+    const initialTrust = isVerifiedReporter
+      ? FAULT_TRUST.VERIFIED
+      : FAULT_TRUST.UNVERIFIED;
+
     const itemsToCreate: Array<{
       assetId: string | null;
       categoryId: string;
       quantity: number;
     }> = [
-      ...assets.map((a) => ({
+      ...effectiveAssets.map((a) => ({
         assetId: a.id,
         categoryId: a.categoryId,
         quantity: 1,
       })),
-      ...bulkItems.map((b) => ({
+      ...effectiveBulkItems.map((b) => ({
         assetId: null,
         categoryId: b.categoryId,
         quantity: b.quantity,
@@ -789,54 +1041,78 @@ export async function submitFaultReport(
       locationId: location.id,
       reporterUserId: context.user ? context.user.id : null,
       deviceHash: context.deviceHash,
+      ipHash: effectiveIpHash,
+      idempotencyKey: input.idempotencyKey ?? null,
       issueTypeId: issueType.id,
       description: input.description,
       trust: initialTrust,
-      status: "NEW",
+      status: FAULT_STATUS.NEW,
       source: input.source,
       items: itemsToCreate,
-      attachments: input.attachments,
+      attachments: validatedUploads.map((u) => ({
+        blobUrl: u.blobUrl,
+        sizeBytes: u.sizeBytes,
+        contentType: u.contentType,
+      })),
     });
+
+    if (validatedUploads.length > 0) {
+      await tx.markBlobUploadsUsed(
+        validatedUploads.map((u) => u.id),
+        now
+      );
+    }
 
     let finalTrust: "VERIFIED" | "UNVERIFIED" | "CORROBORATED" | "REJECTED" =
       initialTrust;
     let corroborated = false;
     let affectedAssetCount = 0;
 
-    if (initialTrust === "VERIFIED") {
-      // Nhánh đã đăng nhập: cập nhật ACTIVE -> FAULTY và broken_quantity ngay
-      const activeAssets = assets.filter((a) => a.status === "ACTIVE");
-      const activeAssetIds = activeAssets.map((a) => a.id);
+    if (initialTrust === FAULT_TRUST.VERIFIED) {
+      // Nhánh xác thực: cập nhật ACTIVE -> FAULTY bằng UPDATE ... RETURNING và ghi movements theo đúng id trả về
+      const activeAssetIds = effectiveAssets
+        .filter((a) => a.status === ASSET_STATUS.ACTIVE)
+        .map((a) => a.id);
 
       if (activeAssetIds.length > 0) {
-        affectedAssetCount = await tx.updateAssetsStatus({
+        const updatedAssets = await tx.updateAssetsStatus({
           organizationId: orgId,
           assetIds: activeAssetIds,
-          fromStatus: "ACTIVE",
-          toStatus: "FAULTY",
+          fromStatus: ASSET_STATUS.ACTIVE,
+          toStatus: ASSET_STATUS.FAULTY,
         });
+        affectedAssetCount = updatedAssets.length;
 
-        await tx.createAssetMovements(
-          activeAssets.map((asset) => ({
-            organizationId: orgId,
-            assetId: asset.id,
-            categoryId: asset.categoryId,
-            fromLocationId: location.id,
-            toLocationId: location.id,
-            movementType: "FAULT_REPORTED",
-            performedById: context.user ? context.user.id : null,
-            reason: `Báo hỏng xác thực (${issueType.name})`,
-          }))
-        );
+        if (updatedAssets.length > 0) {
+          await tx.createAssetMovements(
+            updatedAssets.map((asset) => ({
+              organizationId: orgId,
+              assetId: asset.id,
+              categoryId: asset.categoryId,
+              fromLocationId: location.id,
+              toLocationId: location.id,
+              movementType: MOVEMENT_TYPE.FAULT_REPORTED,
+              performedById: context.user ? context.user.id : null,
+              reason: `Báo hỏng xác thực (${issueType.name})`,
+            }))
+          );
+        }
       }
 
-      for (const item of bulkItems) {
+      for (const item of effectiveBulkItems) {
         const stock = stockByCategory.get(item.categoryId);
-        if (stock) {
-          await tx.incrementStockBrokenQuantity({
+        if (stock && item.quantity > stock.brokenQuantity) {
+          const updatedCount = await tx.updateStockBrokenQuantityObserved({
             stockId: stock.id,
-            delta: item.quantity,
+            observedBrokenCount: item.quantity,
           });
+          if (updatedCount === 0 && stock.brokenQuantity >= stock.quantity) {
+            throw new MaintenanceServiceError(
+              "Tổng số lượng hỏng đã đạt tối đa số lượng hiện có trong phòng.",
+              400,
+              "BULK_EXCEEDS_QUANTITY"
+            );
+          }
         }
       }
 
@@ -848,31 +1124,36 @@ export async function submitFaultReport(
         entityId: createdReport.id,
         afterData: {
           locationId: location.id,
-          trust: "VERIFIED",
+          trust: FAULT_TRUST.VERIFIED,
           issueTypeCode: issueType.code,
-          assetCount: uniqueAssetIds.length,
-          bulkItemCount: bulkItems.length,
+          assetCount: effectiveAssetIds.length,
+          bulkItemCount: effectiveBulkItems.length,
         },
       });
     } else {
-      // Nhánh ẩn danh: kiểm tra ngưỡng đồng thuận N thiết bị khác nhau trong cửa sổ thời gian
+      // Nhánh ẩn danh / ngoài phạm vi: đồng thuận khi >= N thiết bị VÀ >= M IP tin cậy khác nhau
       const recentAssetReports = await tx.findRecentAnonymousReportsForAssets({
         organizationId: orgId,
         locationId: location.id,
-        assetIds: uniqueAssetIds,
+        assetIds: effectiveAssetIds,
         since: windowSince,
       });
 
       const devicesByAsset = new Map<string, Set<string>>();
+      const ipsByAsset = new Map<string, Set<string>>();
       const unverifiedReportIdsByAsset = new Map<string, Set<string>>();
 
       for (const row of recentAssetReports) {
         if (!devicesByAsset.has(row.assetId)) {
           devicesByAsset.set(row.assetId, new Set());
+          ipsByAsset.set(row.assetId, new Set());
           unverifiedReportIdsByAsset.set(row.assetId, new Set());
         }
         devicesByAsset.get(row.assetId)!.add(row.deviceHash);
-        if (row.trust === "UNVERIFIED") {
+        if (row.ipHash) {
+          ipsByAsset.get(row.assetId)!.add(row.ipHash);
+        }
+        if (row.trust === FAULT_TRUST.UNVERIFIED) {
           unverifiedReportIdsByAsset.get(row.assetId)!.add(row.reportId);
         }
       }
@@ -880,9 +1161,13 @@ export async function submitFaultReport(
       const corroboratedAssetIds: string[] = [];
       const reportIdsToUpgrade = new Set<string>();
 
-      for (const asset of assets) {
+      for (const asset of effectiveAssets) {
         const distinctDevices = devicesByAsset.get(asset.id)?.size ?? 0;
-        if (distinctDevices >= corroborateConfig.thresholdDevices) {
+        const distinctIps = ipsByAsset.get(asset.id)?.size ?? 0;
+        if (
+          distinctDevices >= corroborateConfig.thresholdDevices &&
+          distinctIps >= corroborateConfig.minDistinctIps
+        ) {
           corroboratedAssetIds.push(asset.id);
           for (const rid of unverifiedReportIdsByAsset.get(asset.id) ?? []) {
             reportIdsToUpgrade.add(rid);
@@ -890,34 +1175,52 @@ export async function submitFaultReport(
         }
       }
 
-      // Kiểm tra đồng thuận cho BULK
       const recentCategoryReports =
         await tx.findRecentAnonymousReportsForCategories({
           organizationId: orgId,
           locationId: location.id,
-          categoryIds: bulkCategoryIds,
+          categoryIds: effectiveBulkCategoryIds,
           since: windowSince,
         });
 
       const devicesByCat = new Map<string, Set<string>>();
+      const ipsByCat = new Map<string, Set<string>>();
+      const maxObservedByCat = new Map<string, number>();
       const unverifiedReportIdsByCat = new Map<string, Set<string>>();
+
       for (const row of recentCategoryReports) {
         if (!devicesByCat.has(row.categoryId)) {
           devicesByCat.set(row.categoryId, new Set());
+          ipsByCat.set(row.categoryId, new Set());
+          maxObservedByCat.set(row.categoryId, 0);
           unverifiedReportIdsByCat.set(row.categoryId, new Set());
         }
         devicesByCat.get(row.categoryId)!.add(row.deviceHash);
-        if (row.trust === "UNVERIFIED") {
+        if (row.ipHash) {
+          ipsByCat.get(row.categoryId)!.add(row.ipHash);
+        }
+        const curMax = maxObservedByCat.get(row.categoryId) ?? 0;
+        if (row.quantity > curMax) {
+          maxObservedByCat.set(row.categoryId, row.quantity);
+        }
+        if (row.trust === FAULT_TRUST.UNVERIFIED) {
           unverifiedReportIdsByCat.get(row.categoryId)!.add(row.reportId);
         }
       }
 
       const corroboratedBulkItems: Array<{ categoryId: string; quantity: number }> =
         [];
-      for (const item of bulkItems) {
+      for (const item of effectiveBulkItems) {
         const distinctDevices = devicesByCat.get(item.categoryId)?.size ?? 0;
-        if (distinctDevices >= corroborateConfig.thresholdDevices) {
-          corroboratedBulkItems.push(item);
+        const distinctIps = ipsByCat.get(item.categoryId)?.size ?? 0;
+        if (
+          distinctDevices >= corroborateConfig.thresholdDevices &&
+          distinctIps >= corroborateConfig.minDistinctIps
+        ) {
+          corroboratedBulkItems.push({
+            categoryId: item.categoryId,
+            quantity: maxObservedByCat.get(item.categoryId) ?? item.quantity,
+          });
           for (const rid of unverifiedReportIdsByCat.get(item.categoryId) ?? []) {
             reportIdsToUpgrade.add(rid);
           }
@@ -928,50 +1231,53 @@ export async function submitFaultReport(
         await tx.upgradeReportsToCorroborated(Array.from(reportIdsToUpgrade));
         corroborated = true;
         if (reportIdsToUpgrade.has(createdReport.id)) {
-          finalTrust = "CORROBORATED";
+          finalTrust = FAULT_TRUST.CORROBORATED;
         }
       }
 
       if (corroboratedAssetIds.length > 0) {
-        const activeCorroboratedAssets = assets.filter(
-          (a) => corroboratedAssetIds.includes(a.id) && a.status === "ACTIVE"
-        );
-        const activeCorroboratedIds = activeCorroboratedAssets.map((a) => a.id);
+        const activeCorroboratedIds = effectiveAssets
+          .filter(
+            (a) =>
+              corroboratedAssetIds.includes(a.id) &&
+              a.status === ASSET_STATUS.ACTIVE
+          )
+          .map((a) => a.id);
 
         if (activeCorroboratedIds.length > 0) {
-          affectedAssetCount = await tx.updateAssetsStatus({
+          const updatedAssets = await tx.updateAssetsStatus({
             organizationId: orgId,
             assetIds: activeCorroboratedIds,
-            fromStatus: "ACTIVE",
-            toStatus: "FAULTY",
+            fromStatus: ASSET_STATUS.ACTIVE,
+            toStatus: ASSET_STATUS.FAULTY,
           });
+          affectedAssetCount = updatedAssets.length;
 
-          await tx.createAssetMovements(
-            activeCorroboratedAssets.map((asset) => ({
-              organizationId: orgId,
-              assetId: asset.id,
-              categoryId: asset.categoryId,
-              fromLocationId: location.id,
-              toLocationId: location.id,
-              movementType: "FAULT_CORROBORATED",
-              performedById: null,
-              reason: `Báo hỏng ẩn danh đạt ngưỡng đồng thuận (${corroborateConfig.thresholdDevices} thiết bị)`,
-            }))
-          );
+          if (updatedAssets.length > 0) {
+            await tx.createAssetMovements(
+              updatedAssets.map((asset) => ({
+                organizationId: orgId,
+                assetId: asset.id,
+                categoryId: asset.categoryId,
+                fromLocationId: location.id,
+                toLocationId: location.id,
+                movementType: MOVEMENT_TYPE.FAULT_CORROBORATED,
+                performedById: null,
+                reason: `Báo hỏng ẩn danh đạt ngưỡng đồng thuận (${corroborateConfig.thresholdDevices} thiết bị, ${corroborateConfig.minDistinctIps} IP)`,
+              }))
+            );
+          }
         }
       }
 
       for (const item of corroboratedBulkItems) {
         const stock = stockByCategory.get(item.categoryId);
         if (stock) {
-          const safeDelta = Math.min(
-            item.quantity,
-            Math.max(0, stock.quantity - stock.brokenQuantity)
-          );
-          if (safeDelta > 0) {
-            await tx.incrementStockBrokenQuantity({
+          const safeObserved = Math.min(item.quantity, stock.quantity);
+          if (safeObserved > stock.brokenQuantity) {
+            await tx.updateStockBrokenQuantityObserved({
               stockId: stock.id,
-              delta: safeDelta,
+              observedBrokenCount: safeObserved,
             });
           }
         }
@@ -979,7 +1285,7 @@ export async function submitFaultReport(
 
       await tx.writeAuditLog({
         organizationId: orgId,
-        actorId: null,
+        actorId: context.user ? context.user.id : null,
         action: corroborated
           ? "CORROBORATE_FAULT_REPORT"
           : "SUBMIT_ANONYMOUS_FAULT_REPORT",
@@ -989,7 +1295,7 @@ export async function submitFaultReport(
           locationId: location.id,
           trust: finalTrust,
           issueTypeCode: issueType.code,
-          assetCount: uniqueAssetIds.length,
+          assetCount: effectiveAssetIds.length,
           corroboratedAssetCount: corroboratedAssetIds.length,
         },
       });
@@ -999,9 +1305,14 @@ export async function submitFaultReport(
     let availableCount: number | null = null;
     if (
       location.minAvailableThreshold !== null &&
+      location.minAvailableCategoryId !== null &&
       affectedAssetCount > 0
     ) {
-      availableCount = await tx.countActiveSerializedAssets(orgId, location.id);
+      availableCount = await tx.countActiveSerializedAssetsByCategory(
+        orgId,
+        location.id,
+        location.minAvailableCategoryId
+      );
       if (availableCount < location.minAvailableThreshold) {
         thresholdAlert = true;
         await tx.writeAuditLog({
@@ -1012,6 +1323,7 @@ export async function submitFaultReport(
           entityId: location.id,
           afterData: {
             locationCode: location.code,
+            categoryId: location.minAvailableCategoryId,
             availableCount,
             threshold: location.minAvailableThreshold,
           },
@@ -1132,7 +1444,6 @@ export async function listScopedFaultReports(
     }),
   ]);
 
-  // Tổng hợp nhóm sự cố đang mở theo dãy/nhóm máy (VD: "Dãy 3: 12 máy")
   const openGroupMap = new Map<
     string,
     {
@@ -1146,7 +1457,9 @@ export async function listScopedFaultReports(
   >();
 
   for (const r of reports) {
-    if (r.status === "FIXED" || r.status === "REJECTED") continue;
+    if (r.status === FAULT_STATUS.FIXED || r.status === FAULT_STATUS.REJECTED) {
+      continue;
+    }
     for (const item of r.items) {
       if (!item.asset) continue;
       for (const gm of item.asset.groupMembers) {
@@ -1265,20 +1578,22 @@ async function resolveFaultReportsInTx(
       let closedAt = report.closedAt;
 
       if (params.action === "ACKNOWLEDGE") {
-        if (report.status === "NEW") nextStatus = "ACKNOWLEDGED";
+        if (report.status === FAULT_STATUS.NEW) {
+          nextStatus = FAULT_STATUS.ACKNOWLEDGED;
+        }
       } else if (params.action === "REJECT") {
-        nextStatus = "REJECTED";
-        nextTrust = "REJECTED";
+        nextStatus = FAULT_STATUS.REJECTED;
+        nextTrust = FAULT_TRUST.REJECTED;
         closedAt = now;
       } else if (params.action === "FIX") {
-        nextStatus = "FIXED";
+        nextStatus = FAULT_STATUS.FIXED;
         closedAt = now;
         for (const item of report.items) {
           if (item.assetId) assetIdsToActivate.add(item.assetId);
         }
       } else if (params.action === "CORROBORATE") {
-        if (report.trust === "UNVERIFIED") {
-          nextTrust = "CORROBORATED";
+        if (report.trust === FAULT_TRUST.UNVERIFIED) {
+          nextTrust = FAULT_TRUST.CORROBORATED;
           for (const item of report.items) {
             if (item.assetId) assetIdsToFault.add(item.assetId);
           }
@@ -1297,7 +1612,11 @@ async function resolveFaultReportsInTx(
         },
       });
 
-      if (params.action === "FIX" && (report.trust === "VERIFIED" || report.trust === "CORROBORATED")) {
+      if (
+        params.action === "FIX" &&
+        (report.trust === FAULT_TRUST.VERIFIED ||
+          report.trust === FAULT_TRUST.CORROBORATED)
+      ) {
         for (const item of report.items) {
           if (!item.assetId) {
             const stock = await tx.assetStock.findUnique({
@@ -1321,7 +1640,10 @@ async function resolveFaultReportsInTx(
         }
       }
 
-      if (params.action === "CORROBORATE" && report.trust === "UNVERIFIED") {
+      if (
+        params.action === "CORROBORATE" &&
+        report.trust === FAULT_TRUST.UNVERIFIED
+      ) {
         for (const item of report.items) {
           if (!item.assetId) {
             const stock = await tx.assetStock.findUnique({
@@ -1334,14 +1656,11 @@ async function resolveFaultReportsInTx(
               },
             });
             if (stock) {
-              const safeDelta = Math.min(
-                item.quantity,
-                Math.max(0, stock.quantity - stock.brokenQuantity)
-              );
-              if (safeDelta > 0) {
-                await tx.assetStock.update({
-                  where: { id: stock.id },
-                  data: { brokenQuantity: { increment: safeDelta } },
+              const observed = Math.min(item.quantity, stock.quantity);
+              if (observed > stock.brokenQuantity) {
+                await incrementStockBrokenQuantity(tx, {
+                  stockId: stock.id,
+                  observedBrokenCount: observed,
                 });
               }
             }
@@ -1352,43 +1671,44 @@ async function resolveFaultReportsInTx(
 
     if (assetIdsToActivate.size > 0) {
       const ids = Array.from(assetIdsToActivate);
-      await tx.asset.updateMany({
-        where: {
-          organizationId: user.organizationId,
-          id: { in: ids },
-          status: { in: ["FAULTY", "UNDER_REPAIR"] },
-        },
-        data: { status: "ACTIVE" },
-      });
+      const updatedAssets = await tx.$queryRaw<
+        Array<{ id: string; category_id: string; location_id: string }>
+      >`
+        UPDATE "assets"
+        SET "status" = ${ASSET_STATUS.ACTIVE},
+            "updated_at" = NOW()
+        WHERE "organization_id" = ${user.organizationId}
+          AND "id" = ANY(${ids}::text[])
+          AND "status" IN (${ASSET_STATUS.FAULTY}, ${ASSET_STATUS.UNDER_REPAIR})
+        RETURNING "id", "category_id", "location_id"
+      `;
 
-      const updatedAssets = await tx.asset.findMany({
-        where: { organizationId: user.organizationId, id: { in: ids } },
-        select: { id: true, categoryId: true, locationId: true },
-      });
-      await tx.assetMovement.createMany({
-        data: updatedAssets.map((a) => ({
-          organizationId: user.organizationId,
-          assetId: a.id,
-          categoryId: a.categoryId,
-          fromLocationId: a.locationId,
-          toLocationId: a.locationId,
-          movementType: "FAULT_FIXED",
-          performedById: user.id,
-          reason: params.resolutionNote || "Đã sửa xong sự cố",
-        })),
-      });
+      if (updatedAssets.length > 0) {
+        await tx.assetMovement.createMany({
+          data: updatedAssets.map((a) => ({
+            organizationId: user.organizationId,
+            assetId: a.id,
+            categoryId: a.category_id,
+            fromLocationId: a.location_id,
+            toLocationId: a.location_id,
+            movementType: MOVEMENT_TYPE.FAULT_FIXED,
+            performedById: user.id,
+            reason: params.resolutionNote || "Đã sửa xong sự cố",
+          })),
+        });
+      }
     }
 
     if (assetIdsToFault.size > 0) {
       const ids = Array.from(assetIdsToFault);
-      await tx.asset.updateMany({
-        where: {
-          organizationId: user.organizationId,
-          id: { in: ids },
-          status: "ACTIVE",
-        },
-        data: { status: "FAULTY" },
-      });
+      await tx.$queryRaw`
+        UPDATE "assets"
+        SET "status" = ${ASSET_STATUS.FAULTY},
+            "updated_at" = NOW()
+        WHERE "organization_id" = ${user.organizationId}
+          AND "id" = ANY(${ids}::text[])
+          AND "status" = ${ASSET_STATUS.ACTIVE}
+      `;
     }
 
     await recordAuditLog(
@@ -1438,6 +1758,7 @@ export async function getSeatLayoutForRoom(
       name: true,
       status: true,
       minAvailableThreshold: true,
+      minAvailableCategoryId: true,
       publicToken: true,
     },
   });
@@ -1446,52 +1767,62 @@ export async function getSeatLayoutForRoom(
     throw new MaintenanceServiceError("Không tìm thấy phòng.", 404, "NOT_FOUND");
   }
 
-  const [layout, assets, groups, pendingReports, issueTypes] = await Promise.all([
-    prisma.seatLayout.findUnique({
-      where: { locationId },
-      include: {
-        positions: {
-          select: { id: true, assetId: true, rowIndex: true, colIndex: true },
+  const [layout, assets, groups, pendingReports, issueTypes, categories] =
+    await Promise.all([
+      prisma.seatLayout.findUnique({
+        where: { locationId },
+        include: {
+          positions: {
+            select: { id: true, assetId: true, rowIndex: true, colIndex: true },
+          },
         },
-      },
-    }),
-    prisma.asset.findMany({
-      where: { organizationId: user.organizationId, locationId },
-      orderBy: { assetCode: "asc" },
-      select: {
-        id: true,
-        assetCode: true,
-        name: true,
-        status: true,
-        categoryId: true,
-      },
-    }),
-    prisma.assetGroup.findMany({
-      where: { organizationId: user.organizationId, locationId, isActive: true },
-      orderBy: { code: "asc" },
-      include: {
-        members: { select: { assetId: true } },
-      },
-    }),
-    prisma.faultReport.findMany({
-      where: {
-        organizationId: user.organizationId,
-        locationId,
-        status: { in: ["NEW", "ACKNOWLEDGED"] },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 30,
-      include: {
-        issueType: { select: { id: true, name: true } },
-        items: { select: { assetId: true } },
-      },
-    }),
-    listIssueTypes(user.organizationId),
-  ]);
+      }),
+      prisma.asset.findMany({
+        where: { organizationId: user.organizationId, locationId },
+        orderBy: { assetCode: "asc" },
+        select: {
+          id: true,
+          assetCode: true,
+          name: true,
+          status: true,
+          categoryId: true,
+        },
+      }),
+      prisma.assetGroup.findMany({
+        where: { organizationId: user.organizationId, locationId, isActive: true },
+        orderBy: { code: "asc" },
+        include: {
+          members: { select: { assetId: true } },
+        },
+      }),
+      prisma.faultReport.findMany({
+        where: {
+          organizationId: user.organizationId,
+          locationId,
+          status: { in: [FAULT_STATUS.NEW, FAULT_STATUS.ACKNOWLEDGED] },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+        include: {
+          issueType: { select: { id: true, name: true } },
+          items: { select: { assetId: true } },
+        },
+      }),
+      listIssueTypes(user.organizationId),
+      prisma.assetCategory.findMany({
+        where: {
+          organizationId: user.organizationId,
+          isActive: true,
+          trackingMode: "SERIALIZED",
+        },
+        orderBy: { name: "asc" },
+        select: { id: true, code: true, name: true },
+      }),
+    ]);
 
   const unverifiedAssetIds = new Set<string>();
   for (const rep of pendingReports) {
-    if (rep.trust === "UNVERIFIED") {
+    if (rep.trust === FAULT_TRUST.UNVERIFIED) {
       for (const item of rep.items) {
         if (item.assetId) unverifiedAssetIds.add(item.assetId);
       }
@@ -1499,7 +1830,9 @@ export async function getSeatLayoutForRoom(
   }
 
   const totalAssets = assets.length;
-  const availableAssets = assets.filter((a) => a.status === "ACTIVE").length;
+  const availableAssets = assets.filter(
+    (a) => a.status === ASSET_STATUS.ACTIVE
+  ).length;
 
   return {
     location,
@@ -1508,6 +1841,7 @@ export async function getSeatLayoutForRoom(
     groups,
     pendingReports,
     issueTypes,
+    categories,
     unverifiedAssetIds: Array.from(unverifiedAssetIds),
     stats: {
       total: totalAssets,
@@ -1640,16 +1974,48 @@ export async function updateRoomThreshold(
 
     const existing = await tx.location.findFirst({
       where: { id: input.locationId, organizationId: user.organizationId },
-      select: { id: true, minAvailableThreshold: true },
+      select: {
+        id: true,
+        minAvailableThreshold: true,
+        minAvailableCategoryId: true,
+      },
     });
     if (!existing) {
       throw new MaintenanceServiceError("Không tìm thấy phòng.", 404, "NOT_FOUND");
     }
 
+    if (input.minAvailableCategoryId) {
+      const cat = await tx.assetCategory.findFirst({
+        where: {
+          id: input.minAvailableCategoryId,
+          organizationId: user.organizationId,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      if (!cat) {
+        throw new MaintenanceServiceError(
+          "Loại tài sản áp dụng ngưỡng không hợp lệ.",
+          400,
+          "INVALID_CATEGORY"
+        );
+      }
+    }
+
     const updated = await tx.location.update({
       where: { id: existing.id },
-      data: { minAvailableThreshold: input.minAvailableThreshold },
-      select: { id: true, minAvailableThreshold: true },
+      data: {
+        minAvailableThreshold: input.minAvailableThreshold,
+        minAvailableCategoryId:
+          input.minAvailableThreshold === null
+            ? null
+            : input.minAvailableCategoryId,
+      },
+      select: {
+        id: true,
+        minAvailableThreshold: true,
+        minAvailableCategoryId: true,
+      },
     });
 
     await recordAuditLog(
@@ -1659,8 +2025,14 @@ export async function updateRoomThreshold(
         action: "UPDATE_ROOM_THRESHOLD",
         entityType: "LOCATION",
         entityId: existing.id,
-        beforeData: { minAvailableThreshold: existing.minAvailableThreshold },
-        afterData: { minAvailableThreshold: updated.minAvailableThreshold },
+        beforeData: {
+          minAvailableThreshold: existing.minAvailableThreshold,
+          minAvailableCategoryId: existing.minAvailableCategoryId,
+        },
+        afterData: {
+          minAvailableThreshold: updated.minAvailableThreshold,
+          minAvailableCategoryId: updated.minAvailableCategoryId,
+        },
       },
       tx
     );

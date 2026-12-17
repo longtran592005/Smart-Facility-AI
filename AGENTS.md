@@ -77,6 +77,8 @@ UI chỉ gọi service, không viết truy vấn database trực tiếp trong co
 - Dùng biến môi trường cho mọi cấu hình, cung cấp `.env.example`.
 - Giao diện phải dùng được trên điện thoại (mobile-first cho màn hình quét QR và báo hỏng).
 - Mọi form có kiểm tra lỗi bằng Zod, thông báo lỗi tiếng Việt.
+- Không xóa cứng `users` và dữ liệu cấu hình: dùng `is_active = false`.
+- Trường `status` (`locations`, `assets`) lưu `code`, service BẮT BUỘC kiểm tra `code` tồn tại trong `system_statuses` đúng tổ chức và `entity_type`; có unit test.
 
 ## 7. Dữ liệu thực tế đã biết về Tòa F (dùng cho seed)
 - Tòa F, Trường ĐH Thái Bình.

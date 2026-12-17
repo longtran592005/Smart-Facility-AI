@@ -1,0 +1,491 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TrackingMode {
+  SERIALIZED
+  BULK
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  departments       Department[]
+  users             User[]
+  roles             Role[]
+  rolePermissions   RolePermission[]
+  userScopes        UserScope[]
+  systemStatuses    SystemStatus[]
+  appSettings       AppSetting[]
+  locationTypes     LocationType[]
+  roomTypes         RoomType[]
+  locations         Location[]
+  assetCategories   AssetCategory[]
+  assets            Asset[]
+  assetStocks       AssetStock[]
+  assetMovements    AssetMovement[]
+  roomTemplates     RoomTemplate[]
+  roomTemplateItems RoomTemplateItem[]
+  auditLogs         AuditLog[]
+
+  @@map("organizations")
+}
+
+model Department {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  parentId       String?  @map("parent_id")
+  code           String
+  name           String
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  parent       Department?  @relation("DepartmentHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children     Department[] @relation("DepartmentHierarchy")
+  users        User[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@index([parentId])
+  @@map("departments")
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  organizationId     String   @map("organization_id")
+  departmentId       String?  @map("department_id")
+  email              String   @unique
+  name               String
+  emailVerified      Boolean  @default(false) @map("email_verified")
+  image              String?
+  isActive           Boolean  @default(true) @map("is_active")
+  mustChangePassword Boolean  @default(false) @map("must_change_password")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  department     Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  sessions       Session[]
+  accounts       Account[]
+  userScopes     UserScope[]
+  assetMovements AssetMovement[] @relation("PerformedMovements")
+  auditLogs      AuditLog[]      @relation("AuditActor")
+
+  @@index([organizationId])
+  @@index([departmentId])
+  @@unique([id, organizationId])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime @map("expires_at")
+  token     String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  userId    String   @map("user_id")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at")
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at")
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+model Role {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  code           String
+  name           String
+  description    String?
+  isSystem       Boolean  @default(false) @map("is_system")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  rolePermissions RolePermission[]
+  userScopes      UserScope[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  module      String
+  name        String
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  roleId         String   @map("role_id")
+  permissionId   String   @map("permission_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission   @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([organizationId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model UserScope {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  userId         String   @map("user_id")
+  roleId         String   @map("role_id")
+  locationId     String?  @map("location_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  role         Role         @relation(fields: [roleId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  location     Location?    @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([userId, roleId, locationId])
+  @@index([organizationId])
+  @@index([userId])
+  @@index([roleId])
+  @@index([locationId])
+  @@map("user_scopes")
+}
+
+model SystemStatus {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  entityType     String   @map("entity_type")
+  code           String
+  name           String
+  color          String
+  sortOrder      Int      @default(0) @map("sort_order")
+  isActive       Boolean  @default(true) @map("is_active")
+  isDefault      Boolean  @default(false) @map("is_default")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, entityType, code])
+  @@index([organizationId, entityType])
+  @@map("system_statuses")
+}
+
+model AppSetting {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  key            String
+  value          Json
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, key])
+  @@index([organizationId])
+  @@map("app_settings")
+}
+
+model LocationType {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  code           String
+  name           String
+  levelOrder     Int      @default(0) @map("level_order")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  locations    Location[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("location_types")
+}
+
+model RoomType {
+  id              String   @id @default(cuid())
+  organizationId  String   @map("organization_id")
+  code            String
+  name            String
+  description     String?
+  defaultCapacity Int?     @map("default_capacity")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  locations     Location[]
+  roomTemplates RoomTemplate[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("room_types")
+}
+
+model Location {
+  id                String   @id @default(cuid())
+  organizationId    String   @map("organization_id")
+  parentId          String?  @map("parent_id")
+  path              String
+  typeId            String   @map("type_id")
+  roomTypeId        String?  @map("room_type_id")
+  code              String
+  name              String
+  sortOrder         Int      @default(0) @map("sort_order")
+  attributes        Json     @default("{}")
+  status            String
+  needsVerification Boolean  @default(false) @map("needs_verification")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  organization  Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  parent        Location?       @relation("LocationHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children      Location[]      @relation("LocationHierarchy")
+  locationType  LocationType    @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  roomType      RoomType?       @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  userScopes    UserScope[]
+  assets        Asset[]
+  assetStocks   AssetStock[]
+  movementsFrom AssetMovement[] @relation("MovementFromLocation")
+  movementsTo   AssetMovement[] @relation("MovementToLocation")
+
+  @@unique([organizationId, parentId, code])
+  @@unique([organizationId, path])
+  @@unique([id, organizationId])
+  @@index([organizationId, path])
+  @@index([parentId])
+  @@index([typeId])
+  @@index([roomTypeId])
+  @@index([status])
+  @@map("locations")
+}
+
+model AssetCategory {
+  id              String       @id @default(cuid())
+  organizationId  String       @map("organization_id")
+  code            String
+  name            String
+  trackingMode    TrackingMode @map("tracking_mode")
+  codePattern     String?      @map("code_pattern")
+  attributeSchema Json         @default("[]") @map("attribute_schema")
+  isActive        Boolean      @default(true) @map("is_active")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assets            Asset[]
+  assetStocks       AssetStock[]
+  assetMovements    AssetMovement[]
+  roomTemplateItems RoomTemplateItem[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("asset_categories")
+}
+
+model Asset {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  categoryId     String   @map("category_id")
+  locationId     String   @map("location_id")
+  assetCode      String   @map("asset_code")
+  name           String
+  serialNumber   String?  @map("serial_number")
+  status         String
+  attributes     Json     @default("{}")
+  notes          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  category       AssetCategory   @relation(fields: [categoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  location       Location        @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  assetMovements AssetMovement[]
+
+  @@unique([organizationId, assetCode])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([categoryId])
+  @@index([locationId])
+  @@index([status])
+  @@map("assets")
+}
+
+model AssetStock {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  categoryId     String   @map("category_id")
+  locationId     String   @map("location_id")
+  quantity       Int
+  brokenQuantity Int      @default(0) @map("broken_quantity")
+  isEstimated    Boolean  @default(false) @map("is_estimated")
+  notes          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  category     AssetCategory @relation(fields: [categoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  location     Location      @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([organizationId, locationId, categoryId])
+  @@index([organizationId])
+  @@index([categoryId])
+  @@index([locationId])
+  @@map("asset_stocks")
+}
+
+model AssetMovement {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  assetId        String?  @map("asset_id")
+  categoryId     String   @map("category_id")
+  fromLocationId String?  @map("from_location_id")
+  toLocationId   String?  @map("to_location_id")
+  quantity       Int      @default(1)
+  movementType   String   @map("movement_type")
+  reason         String?
+  performedById  String   @map("performed_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  asset        Asset?        @relation(fields: [assetId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  category     AssetCategory @relation(fields: [categoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  fromLocation Location?     @relation("MovementFromLocation", fields: [fromLocationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  toLocation   Location?     @relation("MovementToLocation", fields: [toLocationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  performedBy  User          @relation("PerformedMovements", fields: [performedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@index([assetId])
+  @@index([categoryId])
+  @@index([fromLocationId])
+  @@index([toLocationId])
+  @@index([performedById])
+  @@map("asset_movements")
+}
+
+model RoomTemplate {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  roomTypeId     String   @map("room_type_id")
+  code           String
+  name           String
+  description    String?
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  roomType     RoomType           @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  items        RoomTemplateItem[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@index([roomTypeId])
+  @@map("room_templates")
+}
+
+model RoomTemplateItem {
+  id              String   @id @default(cuid())
+  organizationId  String   @map("organization_id")
+  templateId      String   @map("template_id")
+  categoryId      String   @map("category_id")
+  defaultQuantity Int      @map("default_quantity")
+  isEstimated     Boolean  @default(true) @map("is_estimated")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  template     RoomTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  category     AssetCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@unique([templateId, categoryId])
+  @@index([organizationId])
+  @@index([categoryId])
+  @@map("room_template_items")
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  actorId        String?  @map("actor_id")
+  action         String
+  entityType     String   @map("entity_type")
+  entityId       String   @map("entity_id")
+  beforeData     Json?    @map("before_data")
+  afterData      Json?    @map("after_data")
+  metadata       Json?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor        User?        @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@map("audit_logs")
+}

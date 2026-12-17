@@ -235,6 +235,14 @@ export async function getUserScope(
   return getUserScopeCached(user.id, user.organizationId, user.isActive);
 }
 
+/**
+ * Tính lại phạm vi trực tiếp từ DB (bỏ qua React cache), dùng sau khi Server Action
+ * thay đổi quyền (user_scopes, role_permissions) hoặc trạng thái vị trí.
+ */
+export async function getUserScopeFresh(user: AuthUserContext): Promise<UserScopeResult> {
+  return computeUserScope(user, prismaScopeStore);
+}
+
 export interface ScopedLocationFilterOptions {
   includeHiddenForManage?: boolean;
 }
@@ -383,6 +391,52 @@ export async function can(
     }
     return pair.locationPath !== null && target.path.startsWith(pair.locationPath);
   });
+}
+
+/**
+ * Tạo điều kiện lọc Prisma cho bảng `assets` (tài sản định danh) theo phạm vi vị trí của người dùng.
+ */
+export async function scopedAssetFilter(
+  user: AuthUserContext,
+  storeOrScope?: AuthScopeStore | UserScopeResult
+): Promise<Prisma.AssetWhereInput> {
+  const scope =
+    storeOrScope && "pairs" in storeOrScope
+      ? storeOrScope
+      : await getUserScope(user, storeOrScope);
+
+  if (!scope.isActive || scope.pairs.length === 0) {
+    return { id: { in: [] } };
+  }
+
+  const locationFilter = await scopedLocationFilter(user, scope);
+  return {
+    organizationId: scope.organizationId,
+    location: locationFilter,
+  };
+}
+
+/**
+ * Tạo điều kiện lọc Prisma cho bảng `asset_stocks` (tài sản số lượng) theo phạm vi vị trí của người dùng.
+ */
+export async function scopedStockFilter(
+  user: AuthUserContext,
+  storeOrScope?: AuthScopeStore | UserScopeResult
+): Promise<Prisma.AssetStockWhereInput> {
+  const scope =
+    storeOrScope && "pairs" in storeOrScope
+      ? storeOrScope
+      : await getUserScope(user, storeOrScope);
+
+  if (!scope.isActive || scope.pairs.length === 0) {
+    return { id: { in: [] } };
+  }
+
+  const locationFilter = await scopedLocationFilter(user, scope);
+  return {
+    organizationId: scope.organizationId,
+    location: locationFilter,
+  };
 }
 
 /**

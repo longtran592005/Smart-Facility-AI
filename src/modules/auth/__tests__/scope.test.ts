@@ -4,7 +4,9 @@ import {
   can,
   getAccessibleLocationsForSelector,
   getUserScope,
+  scopedAssetFilter,
   scopedLocationFilter,
+  scopedStockFilter,
   type AuthScopeStore,
   type AuthUserContext,
 } from "../service";
@@ -513,5 +515,68 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
     const locsB = await getAccessibleLocationsForSelector(userB, reparentedStore);
     expect(locsA.map((l) => l.id)).not.toContain("f209");
     expect(locsB.map((l) => l.id)).toContain("f209");
+  });
+
+  it("10. Trạng thái ASSET 'INACTIVE' có hides_from_scope = true KHÔNG làm ẩn phòng nào", async () => {
+    const statusesWithAssetInactive: TestSystemStatus[] = [
+      ...systemStatuses,
+      {
+        organizationId: ORG_TB,
+        entityType: "ASSET",
+        code: "INACTIVE",
+        hidesFromScope: true,
+        isActive: true,
+      },
+    ];
+    const locationsWithInactiveCode: TestLocation[] = baseLocations.map((loc) =>
+      loc.id === "f301" ? { ...loc, status: "INACTIVE" } : loc
+    );
+    const assetStatusStore = createMemoryStore(
+      locationsWithInactiveCode,
+      roles,
+      userScopes,
+      statusesWithAssetInactive
+    );
+
+    const scopeA = await getUserScope(userA, assetStatusStore);
+    expect(scopeA.hiddenStatusCodes).not.toContain("INACTIVE");
+    expect(await can(userA, "location.read", "f301", assetStatusStore)).toBe(true);
+    const locsA = await getAccessibleLocationsForSelector(userA, assetStatusStore);
+    expect(locsA.map((l) => l.id)).toContain("f301");
+  });
+
+  it("11. scopedAssetFilter và scopedStockFilter cô lập tài sản giữa Tòa F và KTX-A", async () => {
+    const sampleAssets = [
+      { id: "asset_f209", organizationId: ORG_TB, locationId: "f209" },
+      { id: "asset_ktx", organizationId: ORG_TB, locationId: "ktx_a_101" },
+    ];
+
+    const matchAsset = (
+      asset: { id: string; organizationId: string; locationId: string },
+      filter: Prisma.AssetWhereInput
+    ) => {
+      if (filter.id && typeof filter.id === "object" && "in" in filter.id) {
+        return Array.isArray(filter.id.in) && filter.id.in.includes(asset.id);
+      }
+      if (filter.organizationId !== asset.organizationId) {
+        return false;
+      }
+      const loc = baseLocations.find((l) => l.id === asset.locationId);
+      return Boolean(loc && filter.location && matchesLocationWhere(loc, filter.location));
+    };
+
+    const assetFilterA = await scopedAssetFilter(userA, store);
+    const assetFilterB = await scopedAssetFilter(userB, store);
+    const stockFilterA = await scopedStockFilter(userA, store);
+    const assetFilterNone = await scopedAssetFilter(userNoScope, store);
+
+    expect(sampleAssets.filter((a) => matchAsset(a, assetFilterA)).map((a) => a.id)).toEqual([
+      "asset_f209",
+    ]);
+    expect(sampleAssets.filter((a) => matchAsset(a, assetFilterB)).map((a) => a.id)).toEqual([
+      "asset_ktx",
+    ]);
+    expect(stockFilterA).toEqual(assetFilterA);
+    expect(assetFilterNone).toEqual({ id: { in: [] } });
   });
 });

@@ -107,6 +107,7 @@
     "previewButton": "Xem trước",
     "confirmBatchButton": "Xác nhận sinh phòng",
     "duplicateTag": "Đã tồn tại",
+    "assetConflictTag": "Trùng mã tài sản",
     "previewSummary": "Tổng {total} phòng • Sẽ tạo {toCreate} • Trùng {dups}",
     "batchResultSummary": "Đã sinh thành công {created} phòng (bỏ qua {skipped} phòng đã có)."
   },
@@ -186,7 +187,8 @@
     "fields": {
       "code": "Mã loại tài sản",
       "name": "Tên loại tài sản",
-      "codePattern": "Mẫu sinh mã (vd: {ROOM}-M{N})"
+      "shortCode": "Ký hiệu ngắn (vd: MC, M, DH)",
+      "codePattern": "Mẫu sinh mã (vd: {ROOM}-{SHORT}{N})"
     },
     "modes": {
       "SERIALIZED": "Định danh (mỗi cái 1 mã)",

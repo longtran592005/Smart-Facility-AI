@@ -13,6 +13,7 @@ interface AssetCategoryRow {
   id: string;
   code: string;
   name: string;
+  shortCode: string | null;
   trackingMode: "SERIALIZED" | "BULK";
   codePattern: string | null;
   attributeSchema: unknown;
@@ -128,6 +129,12 @@ export function AssetCategoryManager({ categories, canManage }: AssetCategoryMan
                   name="codePattern"
                   defaultValue={editing?.codePattern ?? ""}
                   placeholder={t("fields.codePattern")}
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                />
+                <input
+                  name="shortCode"
+                  defaultValue={editing?.shortCode ?? ""}
+                  placeholder={t("fields.shortCode")}
                   className="h-9 rounded-md border border-input bg-background px-3 text-sm"
                 />
               </div>

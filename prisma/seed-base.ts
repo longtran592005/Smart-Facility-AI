@@ -104,6 +104,7 @@ async function main() {
         },
         update: {
           name: data.name,
+          shortCode: data.shortCode,
           trackingMode: data.trackingMode,
           codePattern: data.codePattern,
           attributeSchema: data.attributeSchema,

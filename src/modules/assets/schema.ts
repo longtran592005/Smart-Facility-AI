@@ -32,6 +32,12 @@ export const assetCategoryInputSchema = z.object({
     .trim()
     .min(1, "Tên loại tài sản không được để trống")
     .max(120, "Tên loại tài sản tối đa 120 ký tự"),
+  shortCode: z
+    .string()
+    .trim()
+    .max(20, "Ký hiệu viết tắt tối đa 20 ký tự")
+    .nullable()
+    .optional(),
   trackingMode: z.enum(["SERIALIZED", "BULK"]),
   codePattern: z.string().trim().max(80).nullable().optional(),
   attributeSchema: z.array(attributeFieldSchema).default([]),

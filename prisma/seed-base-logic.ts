@@ -69,6 +69,7 @@ export interface SeedBaseStore {
     organizationId: string;
     code: string;
     name: string;
+    shortCode: string | null;
     trackingMode: "SERIALIZED" | "BULK";
     codePattern: string | null;
     attributeSchema: Array<{
@@ -222,6 +223,7 @@ export const BASE_SYSTEM_STATUSES = [
 export const BASE_ASSET_CATEGORIES: Array<{
   code: string;
   name: string;
+  shortCode: string | null;
   trackingMode: "SERIALIZED" | "BULK";
   codePattern: string | null;
   attributeSchema: Array<{
@@ -234,8 +236,9 @@ export const BASE_ASSET_CATEGORIES: Array<{
   {
     code: "PC",
     name: "Máy tính",
+    shortCode: "M",
     trackingMode: "SERIALIZED",
-    codePattern: "{ROOM}-M{N}",
+    codePattern: "{ROOM}-{SHORT}{N}",
     attributeSchema: [
       { key: "cpu", label: "CPU", type: "text", required: false },
       { key: "ram", label: "RAM", type: "text", required: false },
@@ -246,8 +249,9 @@ export const BASE_ASSET_CATEGORIES: Array<{
   {
     code: "PROJECTOR",
     name: "Máy chiếu",
+    shortCode: "MC",
     trackingMode: "SERIALIZED",
-    codePattern: "{ROOM}-MC{N}",
+    codePattern: "{ROOM}-{SHORT}{N}",
     attributeSchema: [
       { key: "brightness_lumens", label: "Độ sáng (ANSI lumens)", type: "number", required: false },
       { key: "lamp_hours", label: "Giờ sử dụng bóng đèn", type: "number", required: false },
@@ -256,8 +260,9 @@ export const BASE_ASSET_CATEGORIES: Array<{
   {
     code: "AIR_CONDITIONER",
     name: "Điều hòa",
+    shortCode: "DH",
     trackingMode: "SERIALIZED",
-    codePattern: "{ROOM}-DH{N}",
+    codePattern: "{ROOM}-{SHORT}{N}",
     attributeSchema: [
       { key: "capacity_btu", label: "Công suất (BTU)", type: "number", required: false },
     ],
@@ -265,43 +270,48 @@ export const BASE_ASSET_CATEGORIES: Array<{
   {
     code: "SPEAKER",
     name: "Loa",
+    shortCode: "LOA",
     trackingMode: "SERIALIZED",
-    codePattern: "{ROOM}-LOA{N}",
+    codePattern: "{ROOM}-{SHORT}{N}",
     attributeSchema: [],
   },
   {
     code: "MICROPHONE",
     name: "Micro",
+    shortCode: "MIC",
     trackingMode: "SERIALIZED",
-    codePattern: "{ROOM}-MIC{N}",
+    codePattern: "{ROOM}-{SHORT}{N}",
     attributeSchema: [],
   },
   {
     code: "AMPLIFIER",
     name: "Amply",
+    shortCode: "AMP",
     trackingMode: "SERIALIZED",
-    codePattern: "{ROOM}-AMP{N}",
+    codePattern: "{ROOM}-{SHORT}{N}",
     attributeSchema: [],
   },
   {
     code: "PRINTER",
     name: "Máy in",
+    shortCode: "IN",
     trackingMode: "SERIALIZED",
-    codePattern: "{ROOM}-IN{N}",
+    codePattern: "{ROOM}-{SHORT}{N}",
     attributeSchema: [],
   },
   {
     code: "NETWORK_SWITCH",
     name: "Switch mạng",
+    shortCode: "SW",
     trackingMode: "SERIALIZED",
-    codePattern: "{ROOM}-SW{N}",
+    codePattern: "{ROOM}-{SHORT}{N}",
     attributeSchema: [],
   },
-  { code: "DESK", name: "Bàn", trackingMode: "BULK", codePattern: null, attributeSchema: [] },
-  { code: "CHAIR", name: "Ghế", trackingMode: "BULK", codePattern: null, attributeSchema: [] },
-  { code: "BOARD", name: "Bảng", trackingMode: "BULK", codePattern: null, attributeSchema: [] },
-  { code: "FAN", name: "Quạt", trackingMode: "BULK", codePattern: null, attributeSchema: [] },
-  { code: "LIGHT", name: "Đèn", trackingMode: "BULK", codePattern: null, attributeSchema: [] },
+  { code: "DESK", name: "Bàn", shortCode: null, trackingMode: "BULK", codePattern: null, attributeSchema: [] },
+  { code: "CHAIR", name: "Ghế", shortCode: null, trackingMode: "BULK", codePattern: null, attributeSchema: [] },
+  { code: "BOARD", name: "Bảng", shortCode: null, trackingMode: "BULK", codePattern: null, attributeSchema: [] },
+  { code: "FAN", name: "Quạt", shortCode: null, trackingMode: "BULK", codePattern: null, attributeSchema: [] },
+  { code: "LIGHT", name: "Đèn", shortCode: null, trackingMode: "BULK", codePattern: null, attributeSchema: [] },
 ];
 
 export const BASE_ROOM_TEMPLATES = [

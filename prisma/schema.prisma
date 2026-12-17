@@ -332,6 +332,7 @@ model AssetCategory {
   organizationId  String       @map("organization_id")
   code            String
   name            String
+  shortCode       String?      @map("short_code")
   trackingMode    TrackingMode @map("tracking_mode")
   codePattern     String?      @map("code_pattern")
   attributeSchema Json         @default("[]") @map("attribute_schema")

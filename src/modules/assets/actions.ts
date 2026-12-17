@@ -36,6 +36,7 @@ export async function saveAssetCategoryAction(
     id: formData.get("id") || undefined,
     code: formData.get("code"),
     name: formData.get("name"),
+    shortCode: formData.get("shortCode") || null,
     trackingMode: formData.get("trackingMode"),
     codePattern: formData.get("codePattern") || null,
     attributeSchema: parsedSchema,

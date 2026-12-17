@@ -14,12 +14,14 @@ export interface GeneratedRoomCandidate {
   code: string;
   name: string;
   exists: boolean;
+  assetCodeConflicts: string[];
 }
 
 export interface BatchRoomsPreview {
   totalRequested: number;
   toCreateCount: number;
   duplicateCodes: string[];
+  assetConflictRooms: string[];
   items: GeneratedRoomCandidate[];
 }
 
@@ -32,6 +34,8 @@ export interface BatchRoomsResult {
 export interface BatchTemplateItemRecord {
   categoryId: string;
   categoryCode: string;
+  categoryShortCode: string | null;
+  categoryCodePattern: string | null;
   categoryName: string;
   trackingMode: "SERIALIZED" | "BULK";
   defaultQuantity: number;
@@ -65,18 +69,20 @@ export interface BatchRoomsTx {
     codes: string[]
   ): Promise<string[]>;
   findExistingAssetCodes(organizationId: string, assetCodes: string[]): Promise<string[]>;
-  createLocation(data: {
-    id: string;
-    organizationId: string;
-    parentId: string;
-    path: string;
-    typeId: string;
-    roomTypeId: string;
-    code: string;
-    name: string;
-    sortOrder: number;
-    status: string;
-  }): Promise<void>;
+  createLocationsBatch(
+    rows: Array<{
+      id: string;
+      organizationId: string;
+      parentId: string;
+      path: string;
+      typeId: string;
+      roomTypeId: string;
+      code: string;
+      name: string;
+      sortOrder: number;
+      status: string;
+    }>
+  ): Promise<void>;
   createAssetStocks(
     rows: Array<{
       organizationId: string;
@@ -185,6 +191,8 @@ const prismaBatchRoomsStore: BatchRoomsStore = {
                       select: {
                         id: true,
                         code: true,
+                        shortCode: true,
+                        codePattern: true,
                         name: true,
                         trackingMode: true,
                       },
@@ -201,6 +209,8 @@ const prismaBatchRoomsStore: BatchRoomsStore = {
               items: tpl.items.map((i) => ({
                 categoryId: i.categoryId,
                 categoryCode: i.category.code,
+                categoryShortCode: i.category.shortCode,
+                categoryCodePattern: i.category.codePattern,
                 categoryName: i.category.name,
                 trackingMode: i.category.trackingMode,
                 defaultQuantity: i.defaultQuantity,
@@ -223,12 +233,14 @@ const prismaBatchRoomsStore: BatchRoomsStore = {
             });
             return rows.map((r) => r.assetCode);
           },
-          async createLocation(data) {
-            await tx.location.create({ data });
+          async createLocationsBatch(rows) {
+            for (let i = 0; i < rows.length; i += 100) {
+              await tx.location.createMany({ data: rows.slice(i, i + 100) });
+            }
           },
           async createAssetStocks(rows) {
-            if (rows.length > 0) {
-              await tx.assetStock.createMany({ data: rows });
+            for (let i = 0; i < rows.length; i += 200) {
+              await tx.assetStock.createMany({ data: rows.slice(i, i + 200) });
             }
           },
           async createSerializedAssets(rows) {
@@ -237,8 +249,8 @@ const prismaBatchRoomsStore: BatchRoomsStore = {
             }
           },
           async createAssetMovements(rows) {
-            if (rows.length > 0) {
-              await tx.assetMovement.createMany({ data: rows });
+            for (let i = 0; i < rows.length; i += 200) {
+              await tx.assetMovement.createMany({ data: rows.slice(i, i + 200) });
             }
           },
           async writeAudit(data) {
@@ -261,6 +273,28 @@ const prismaBatchRoomsStore: BatchRoomsStore = {
     );
   },
 };
+
+/**
+ * Sinh mã tài sản theo `code_pattern` cấu hình ở `asset_categories`.
+ * Mặc định `{ROOM}-{SHORT}{N}` (vd: phòng `F3.05`, shortCode `MC`, n=1 -> `F305-MC1`).
+ */
+export function formatAssetCodeFromPattern(params: {
+  codePattern: string | null;
+  roomCode: string;
+  categoryCode: string;
+  shortCode: string | null;
+  index: number;
+}): string {
+  const cleanRoom = params.roomCode.replace(/[^a-zA-Z0-9]/g, "");
+  const short = (params.shortCode?.trim() || params.categoryCode).toUpperCase();
+  const pattern = params.codePattern?.trim() || "{ROOM}-{SHORT}{N}";
+
+  return pattern
+    .replaceAll("{ROOM}", cleanRoom)
+    .replaceAll("{SHORT}", short)
+    .replaceAll("{CAT}", params.categoryCode)
+    .replaceAll("{N}", String(params.index));
+}
 
 export function buildRoomCandidates(
   codePrefix: string,
@@ -305,33 +339,106 @@ export async function previewBatchRooms(
     input.numberPadding
   );
 
-  const existing = await prisma.location.findMany({
-    where: {
-      organizationId: user.organizationId,
-      parentId: input.parentId,
-      code: { in: candidates.map((c) => c.code) },
-    },
-    select: { code: true },
-  });
+  const [existing, template] = await Promise.all([
+    prisma.location.findMany({
+      where: {
+        organizationId: user.organizationId,
+        parentId: input.parentId,
+        code: { in: candidates.map((c) => c.code) },
+      },
+      select: { code: true },
+    }),
+    prisma.roomTemplate.findFirst({
+      where: { id: input.templateId, organizationId: user.organizationId, isActive: true },
+      include: {
+        items: {
+          include: {
+            category: {
+              select: {
+                id: true,
+                code: true,
+                shortCode: true,
+                codePattern: true,
+                trackingMode: true,
+              },
+            },
+          },
+        },
+      },
+    }),
+  ]);
   const dupSet = new Set(existing.map((e) => e.code));
 
-  return {
-    totalRequested: candidates.length,
-    toCreateCount: candidates.length - dupSet.size,
-    duplicateCodes: candidates.filter((c) => dupSet.has(c.code)).map((c) => c.code),
-    items: candidates.map((c) => ({
+  const assetCodesByRoom = new Map<string, string[]>();
+  const allPlannedAssetCodes: string[] = [];
+
+  if (template) {
+    const serializedItems = template.items.filter((i) => i.category.trackingMode === "SERIALIZED");
+    for (const room of candidates) {
+      const codes: string[] = [];
+      for (const item of serializedItems) {
+        const qty = input.serializedQuantities[item.categoryId] ?? item.defaultQuantity;
+        for (let idx = 1; idx <= qty; idx++) {
+          const code = formatAssetCodeFromPattern({
+            codePattern: item.category.codePattern,
+            roomCode: room.code,
+            categoryCode: item.category.code,
+            shortCode: item.category.shortCode,
+            index: idx,
+          });
+          codes.push(code);
+          allPlannedAssetCodes.push(code);
+        }
+      }
+      assetCodesByRoom.set(room.code, codes);
+    }
+  }
+
+  const existingAssets =
+    allPlannedAssetCodes.length > 0
+      ? await prisma.asset.findMany({
+          where: {
+            organizationId: user.organizationId,
+            assetCode: { in: allPlannedAssetCodes },
+          },
+          select: { assetCode: true },
+        })
+      : [];
+  const existingAssetSet = new Set(existingAssets.map((a) => a.assetCode));
+
+  const items: GeneratedRoomCandidate[] = candidates.map((c) => {
+    const conflicts = (assetCodesByRoom.get(c.code) ?? []).filter((code) =>
+      existingAssetSet.has(code)
+    );
+    return {
       code: c.code,
       name: c.name,
       exists: dupSet.has(c.code),
-    })),
+      assetCodeConflicts: conflicts,
+    };
+  });
+
+  const duplicateCodes = items.filter((i) => i.exists).map((i) => i.code);
+  const assetConflictRooms = items
+    .filter((i) => !i.exists && i.assetCodeConflicts.length > 0)
+    .map((i) => i.code);
+
+  return {
+    totalRequested: items.length,
+    toCreateCount: items.filter((i) => !i.exists && i.assetCodeConflicts.length === 0).length,
+    duplicateCodes,
+    assetConflictRooms,
+    items,
   };
 }
 
 /**
  * Sinh hàng loạt phòng từ mẫu phòng trong MỘT transaction duy nhất:
  * - Khóa tư vấn theo tổ chức + kiểm tra quyền location.manage & asset.manage bên trong transaction.
- * - Kiểm tra trùng mã phòng: mặc định từ chối cả lô (rollback); nếu skipExisting = true thì bỏ qua phòng đã có.
- * - Tạo locations, asset_stocks (BULK) và assets + asset_movements (SERIALIZED) theo mẫu.
+ * - Tạo trước id (`loc_...` thay vì cuid() của Prisma để biết trước id/path trong bộ nhớ và chèn cả lô bằng createMany).
+ * - Kiểm tra trùng mã phòng và trùng mã tài sản kèm theo:
+ *   + skipExisting = false => từ chối cả lô (rollback).
+ *   + skipExisting = true  => bỏ qua cả phòng trùng mã hoặc phòng có mã tài sản kèm theo bị trùng (không sửa phòng cũ).
  */
 export async function batchCreateRooms(
   user: AuthUserContext,
@@ -382,23 +489,75 @@ export async function batchCreateRooms(
       parent.id,
       candidates.map((c) => c.code)
     );
-    const dupSet = new Set(existingCodes);
+    const dupRoomSet = new Set(existingCodes);
 
-    if (dupSet.size > 0 && !input.skipExisting) {
+    if (dupRoomSet.size > 0 && !input.skipExisting) {
       throw new Error(
-        `Có ${dupSet.size} phòng trùng mã đã tồn tại: ${existingCodes.join(", ")}. Đã hủy toàn bộ lô.`
+        `Có ${dupRoomSet.size} phòng trùng mã đã tồn tại: ${existingCodes.join(", ")}. Đã hủy toàn bộ lô.`
       );
     }
 
-    const toCreate = candidates.filter((c) => !dupSet.has(c.code));
-    if (toCreate.length === 0) {
-      return {
-        createdCount: 0,
-        skippedCodes: existingCodes,
-        createdRoomIds: [],
-      };
+    // Chuẩn bị trước id (loc_...) và path trong bộ nhớ cho toàn bộ phòng chưa trùng mã
+    const plannedAssetsByRoom = new Map<
+      string,
+      Array<{
+        categoryId: string;
+        assetCode: string;
+        name: string;
+      }>
+    >();
+    const allPlannedAssetCodes: string[] = [];
+
+    for (const room of candidates) {
+      if (dupRoomSet.has(room.code)) continue;
+      const roomAssets: Array<{ categoryId: string; assetCode: string; name: string }> = [];
+      for (const item of template.items) {
+        if (item.trackingMode !== "SERIALIZED") continue;
+        const qty = input.serializedQuantities[item.categoryId] ?? item.defaultQuantity;
+        for (let idx = 1; idx <= qty; idx++) {
+          const assetCode = formatAssetCodeFromPattern({
+            codePattern: item.categoryCodePattern,
+            roomCode: room.code,
+            categoryCode: item.categoryCode,
+            shortCode: item.categoryShortCode,
+            index: idx,
+          });
+          roomAssets.push({
+            categoryId: item.categoryId,
+            assetCode,
+            name: `${item.categoryName} ${idx} (${room.code})`,
+          });
+          allPlannedAssetCodes.push(assetCode);
+        }
+      }
+      plannedAssetsByRoom.set(room.code, roomAssets);
     }
 
+    const existingAssetCodes = await tx.findExistingAssetCodes(
+      user.organizationId,
+      allPlannedAssetCodes
+    );
+    const existingAssetSet = new Set(existingAssetCodes);
+
+    if (existingAssetSet.size > 0 && !input.skipExisting) {
+      throw new Error(
+        `Trùng mã tài sản định danh đã tồn tại: ${existingAssetCodes.slice(0, 10).join(", ")}. Đã hủy toàn bộ lô.`
+      );
+    }
+
+    const skippedCodes: string[] = [...existingCodes];
+    const locationRows: Array<{
+      id: string;
+      organizationId: string;
+      parentId: string;
+      path: string;
+      typeId: string;
+      roomTypeId: string;
+      code: string;
+      name: string;
+      sortOrder: number;
+      status: string;
+    }> = [];
     const stockRows: Array<{
       organizationId: string;
       categoryId: string;
@@ -424,14 +583,25 @@ export async function batchCreateRooms(
       reason: string;
       performedById: string;
     }> = [];
-
     const createdRoomIds: string[] = [];
 
-    for (const room of toCreate) {
+    for (const room of candidates) {
+      if (dupRoomSet.has(room.code)) continue;
+
+      const roomAssets = plannedAssetsByRoom.get(room.code) ?? [];
+      const hasAssetConflict = roomAssets.some((a) => existingAssetSet.has(a.assetCode));
+      if (hasAssetConflict) {
+        // Khi skipExisting = true, bỏ qua toàn bộ phòng có mã tài sản kèm theo bị trùng
+        skippedCodes.push(`${room.code} (trùng mã tài sản)`);
+        continue;
+      }
+
+      // Tự sinh id dạng loc_<20 hex> thay vì chờ DB/Prisma tạo cuid() ở mỗi lần create(),
+      // giúp tính sẵn materialized path (/.../loc_.../) trong bộ nhớ và chèn cả lô bằng createMany.
       const roomId = `loc_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
       const roomPath = buildLocationPath(parent.path, roomId);
 
-      await tx.createLocation({
+      locationRows.push({
         id: roomId,
         organizationId: user.organizationId,
         parentId: parent.id,
@@ -443,7 +613,6 @@ export async function batchCreateRooms(
         sortOrder: room.sortOrder,
         status: defaultLocStatus,
       });
-
       createdRoomIds.push(roomId);
 
       for (const item of template.items) {
@@ -459,17 +628,6 @@ export async function batchCreateRooms(
         } else {
           const qty = input.serializedQuantities[item.categoryId] ?? item.defaultQuantity;
           if (qty > 0) {
-            const cleanRoomCode = room.code.replace(/[^a-zA-Z0-9]/g, "");
-            for (let idx = 1; idx <= qty; idx++) {
-              serializedRows.push({
-                organizationId: user.organizationId,
-                categoryId: item.categoryId,
-                locationId: roomId,
-                assetCode: `${cleanRoomCode}-${item.categoryCode}-${idx}`,
-                name: `${item.categoryName} ${idx} (${room.code})`,
-                status: defaultAssetStatus,
-              });
-            }
             movementRows.push({
               organizationId: user.organizationId,
               categoryId: item.categoryId,
@@ -482,20 +640,28 @@ export async function batchCreateRooms(
           }
         }
       }
-    }
 
-    if (serializedRows.length > 0) {
-      const existingAssetCodes = await tx.findExistingAssetCodes(
-        user.organizationId,
-        serializedRows.map((a) => a.assetCode)
-      );
-      if (existingAssetCodes.length > 0) {
-        throw new Error(
-          `Trùng mã tài sản định danh đã tồn tại: ${existingAssetCodes.slice(0, 10).join(", ")}.`
-        );
+      for (const asset of roomAssets) {
+        serializedRows.push({
+          organizationId: user.organizationId,
+          categoryId: asset.categoryId,
+          locationId: roomId,
+          assetCode: asset.assetCode,
+          name: asset.name,
+          status: defaultAssetStatus,
+        });
       }
     }
 
+    if (locationRows.length === 0) {
+      return {
+        createdCount: 0,
+        skippedCodes,
+        createdRoomIds: [],
+      };
+    }
+
+    await tx.createLocationsBatch(locationRows);
     await tx.createAssetStocks(stockRows);
     await tx.createSerializedAssets(serializedRows);
     await tx.createAssetMovements(movementRows);
@@ -506,16 +672,16 @@ export async function batchCreateRooms(
       entityId: parent.id,
       afterData: {
         templateId: template.id,
-        createdCount: toCreate.length,
-        skippedCount: existingCodes.length,
+        createdCount: locationRows.length,
+        skippedCount: skippedCodes.length,
         stockRowsCount: stockRows.length,
         serializedAssetsCount: serializedRows.length,
       },
     });
 
     return {
-      createdCount: toCreate.length,
-      skippedCodes: existingCodes,
+      createdCount: locationRows.length,
+      skippedCodes,
       createdRoomIds,
     };
   });

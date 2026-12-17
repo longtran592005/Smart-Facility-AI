@@ -472,15 +472,23 @@ export function LocationTreeManager({
                     })}
                   </p>
                   <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
-                    {batchState.preview.items.map((item) => (
-                      <Badge
-                        key={item.code}
-                        variant={item.exists ? "outline" : "secondary"}
-                        className={item.exists ? "border-amber-500 text-amber-700" : ""}
-                      >
-                        {item.code} {item.exists ? `(${t("duplicateTag")})` : ""}
-                      </Badge>
-                    ))}
+                    {batchState.preview.items.map((item) => {
+                      const hasConflict = item.exists || item.assetCodeConflicts.length > 0;
+                      return (
+                        <Badge
+                          key={item.code}
+                          variant={hasConflict ? "outline" : "secondary"}
+                          className={hasConflict ? "border-amber-500 text-amber-700" : ""}
+                        >
+                          {item.code}{" "}
+                          {item.exists
+                            ? `(${t("duplicateTag")})`
+                            : item.assetCodeConflicts.length > 0
+                              ? `(${t("assetConflictTag")})`
+                              : ""}
+                        </Badge>
+                      );
+                    })}
                   </div>
                 </div>
               ) : null}

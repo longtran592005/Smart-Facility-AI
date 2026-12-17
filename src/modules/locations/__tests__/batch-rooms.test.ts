@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { AuthUserContext } from "@/modules/auth/service";
-import { batchCreateRooms, type BatchRoomsStore } from "../batch-service";
+import {
+  batchCreateRooms,
+  formatAssetCodeFromPattern,
+  type BatchRoomsStore,
+} from "../batch-service";
 import { batchCreateRoomsSchema, MAX_BATCH_ROOMS } from "../schema";
 
 function createBatchRoomsMemoryStore(allowedParentIds: string[]) {
@@ -23,7 +27,6 @@ function createBatchRoomsMemoryStore(allowedParentIds: string[]) {
 
   const store: BatchRoomsStore = {
     async runInTransaction(fn) {
-      // Bản nháp trong transaction: chỉ commit vào mảng chính nếu fn() không throw (mô phỏng rollback)
       const txLocations = createdLocations.map((x) => ({ ...x }));
       const txStocks = createdStocks.map((x) => ({ ...x }));
       const txAssets = createdAssets.map((x) => ({ ...x }));
@@ -58,8 +61,20 @@ function createBatchRoomsMemoryStore(allowedParentIds: string[]) {
             roomTypeId: "rt_class",
             items: [
               {
+                categoryId: "cat_proj",
+                categoryCode: "PROJECTOR",
+                categoryShortCode: "MC",
+                categoryCodePattern: "{ROOM}-{SHORT}{N}",
+                categoryName: "Máy chiếu",
+                trackingMode: "SERIALIZED",
+                defaultQuantity: 1,
+                isEstimated: true,
+              },
+              {
                 categoryId: "cat_fan",
                 categoryCode: "FAN",
+                categoryShortCode: null,
+                categoryCodePattern: null,
                 categoryName: "Quạt",
                 trackingMode: "BULK",
                 defaultQuantity: 4,
@@ -68,6 +83,8 @@ function createBatchRoomsMemoryStore(allowedParentIds: string[]) {
               {
                 categoryId: "cat_desk",
                 categoryCode: "DESK",
+                categoryShortCode: null,
+                categoryCodePattern: null,
                 categoryName: "Bàn",
                 trackingMode: "BULK",
                 defaultQuantity: 20,
@@ -84,15 +101,17 @@ function createBatchRoomsMemoryStore(allowedParentIds: string[]) {
         async findExistingAssetCodes(_orgId, assetCodes) {
           return txAssets.filter((a) => assetCodes.includes(a.assetCode)).map((a) => a.assetCode);
         },
-        async createLocation(data) {
-          txLocations.push({
-            id: data.id,
-            organizationId: data.organizationId,
-            parentId: data.parentId,
-            path: data.path,
-            code: data.code,
-            name: data.name,
-          });
+        async createLocationsBatch(rows) {
+          for (const data of rows) {
+            txLocations.push({
+              id: data.id,
+              organizationId: data.organizationId,
+              parentId: data.parentId,
+              path: data.path,
+              code: data.code,
+              name: data.name,
+            });
+          }
         },
         async createAssetStocks(rows) {
           for (const r of rows) {
@@ -121,14 +140,38 @@ function createBatchRoomsMemoryStore(allowedParentIds: string[]) {
     },
   };
 
-  return { store, createdLocations, createdStocks };
+  return { store, createdLocations, createdStocks, createdAssets };
 }
 
 describe("Sinh phòng hàng loạt (batchCreateRooms)", () => {
   const userToaF: AuthUserContext = { id: "user_f", organizationId: "org_tb", isActive: true };
 
-  it("sinh 16 phòng từ mẫu: đúng 16 location, đúng path và đúng số asset_stocks", async () => {
-    const { store, createdLocations, createdStocks } = createBatchRoomsMemoryStore(["tang_3"]);
+  it("sinh mã tài sản ngắn theo code_pattern & short_code (vd: F305-MC1, F209-M15)", () => {
+    expect(
+      formatAssetCodeFromPattern({
+        codePattern: "{ROOM}-{SHORT}{N}",
+        roomCode: "F3.05",
+        categoryCode: "PROJECTOR",
+        shortCode: "MC",
+        index: 1,
+      })
+    ).toBe("F305-MC1");
+
+    expect(
+      formatAssetCodeFromPattern({
+        codePattern: null,
+        roomCode: "F2.09",
+        categoryCode: "PC",
+        shortCode: "M",
+        index: 15,
+      })
+    ).toBe("F209-M15");
+  });
+
+  it("sinh 16 phòng từ mẫu: đúng 16 location, đúng path, đúng asset_stocks và mã tài sản ngắn", async () => {
+    const { store, createdLocations, createdStocks, createdAssets } = createBatchRoomsMemoryStore([
+      "tang_3",
+    ]);
 
     const res = await batchCreateRooms(
       userToaF,
@@ -149,10 +192,12 @@ describe("Sinh phòng hàng loạt (batchCreateRooms)", () => {
     expect(createdLocations).toHaveLength(16);
     expect(createdLocations[0].code).toBe("F3.01");
     expect(createdLocations[15].code).toBe("F3.16");
-    expect(createdLocations.every((l) => l.path.startsWith("/toa_f/tang_3/") && l.path.endsWith("/"))).toBe(
-      true
-    );
+    expect(
+      createdLocations.every((l) => l.path.startsWith("/toa_f/tang_3/") && l.path.endsWith("/"))
+    ).toBe(true);
     expect(createdStocks).toHaveLength(32); // 16 phòng × 2 dòng BULK
+    expect(createdAssets).toHaveLength(16); // 16 phòng × 1 máy chiếu
+    expect(createdAssets[4].assetCode).toBe("F305-MC1");
   });
 
   it("sinh lại cùng dải bị từ chối; skipExisting = true thì bỏ qua và không sửa phòng cũ", async () => {
@@ -209,6 +254,47 @@ describe("Sinh phòng hàng loạt (batchCreateRooms)", () => {
     expect(skipRes.skippedCodes).toEqual(["F3.01", "F3.02"]);
     expect(createdLocations).toHaveLength(3);
     expect(createdLocations[0].id).toBe(originalId);
+  });
+
+  it("khi mã tài sản kèm theo bị trùng: skipExisting=false từ chối cả lô, skipExisting=true bỏ qua cả phòng đó", async () => {
+    const { store, createdLocations, createdAssets } = createBatchRoomsMemoryStore(["tang_3"]);
+    createdAssets.push({ assetCode: "F302-MC1", locationId: "other_room" });
+
+    await expect(
+      batchCreateRooms(
+        userToaF,
+        {
+          parentId: "tang_3",
+          templateId: "tpl_class",
+          codePrefix: "F3.",
+          startNumber: 1,
+          endNumber: 3,
+          numberPadding: 2,
+          skipExisting: false,
+          serializedQuantities: {},
+        },
+        store
+      )
+    ).rejects.toThrow(/F302-MC1/);
+    expect(createdLocations).toHaveLength(0);
+
+    const resSkip = await batchCreateRooms(
+      userToaF,
+      {
+        parentId: "tang_3",
+        templateId: "tpl_class",
+        codePrefix: "F3.",
+        startNumber: 1,
+        endNumber: 3,
+        numberPadding: 2,
+        skipExisting: true,
+        serializedQuantities: {},
+      },
+      store
+    );
+    expect(resSkip.createdCount).toBe(2);
+    expect(resSkip.skippedCodes).toEqual(["F3.02 (trùng mã tài sản)"]);
+    expect(createdLocations.map((l) => l.code)).toEqual(["F3.01", "F3.03"]);
   });
 
   it("một phòng trùng giữa lô khiến cả lô rollback (không còn phòng nào được tạo)", async () => {

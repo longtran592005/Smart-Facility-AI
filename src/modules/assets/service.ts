@@ -35,6 +35,7 @@ export async function upsertAssetCategory(user: AuthUserContext, input: AssetCat
           organizationId: user.organizationId,
           code: input.code,
           name: input.name,
+          shortCode: input.shortCode ?? null,
           trackingMode: input.trackingMode,
           codePattern: input.codePattern ?? null,
           attributeSchema: input.attributeSchema as unknown as Prisma.InputJsonValue,
@@ -79,6 +80,7 @@ export async function upsertAssetCategory(user: AuthUserContext, input: AssetCat
       data: {
         code: input.code,
         name: input.name,
+        shortCode: input.shortCode ?? null,
         trackingMode: input.trackingMode,
         codePattern: input.codePattern ?? null,
         attributeSchema: input.attributeSchema as unknown as Prisma.InputJsonValue,

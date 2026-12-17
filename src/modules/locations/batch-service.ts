@@ -7,6 +7,7 @@ import {
   createPrismaScopeStore,
   type AuthUserContext,
 } from "@/modules/auth/service";
+import { generatePublicToken } from "@/modules/qr/service";
 import { MAX_BATCH_ROOMS, type BatchCreateRoomsInput } from "./schema";
 import { buildLocationPath } from "./service";
 
@@ -81,6 +82,7 @@ export interface BatchRoomsTx {
       name: string;
       sortOrder: number;
       status: string;
+      publicToken: string;
     }>
   ): Promise<void>;
   createAssetStocks(
@@ -101,6 +103,7 @@ export interface BatchRoomsTx {
       assetCode: string;
       name: string;
       status: string;
+      publicToken: string;
     }>
   ): Promise<void>;
   createAssetMovements(
@@ -557,6 +560,7 @@ export async function batchCreateRooms(
       name: string;
       sortOrder: number;
       status: string;
+      publicToken: string;
     }> = [];
     const stockRows: Array<{
       organizationId: string;
@@ -573,6 +577,7 @@ export async function batchCreateRooms(
       assetCode: string;
       name: string;
       status: string;
+      publicToken: string;
     }> = [];
     const movementRows: Array<{
       organizationId: string;
@@ -612,6 +617,7 @@ export async function batchCreateRooms(
         name: room.name,
         sortOrder: room.sortOrder,
         status: defaultLocStatus,
+        publicToken: generatePublicToken(16),
       });
       createdRoomIds.push(roomId);
 
@@ -649,6 +655,7 @@ export async function batchCreateRooms(
           assetCode: asset.assetCode,
           name: asset.name,
           status: defaultAssetStatus,
+          publicToken: generatePublicToken(16),
         });
       }
     }

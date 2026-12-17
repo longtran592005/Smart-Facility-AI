@@ -174,7 +174,7 @@ describe("Seed nền 4A (runBaseSeed)", () => {
       organizations: 1,
       permissions: SYSTEM_PERMISSIONS.length,
       roles: 5,
-      rolePermissions: 27,
+      rolePermissions: 49,
       locationTypes: 6,
       roomTypes: 8,
       systemStatuses: 9,
@@ -209,7 +209,7 @@ describe("Seed nền 4A (runBaseSeed)", () => {
       hashMock
     );
 
-    expect(secondCounts.rolePermissions).toBe(26);
+    expect(secondCounts.rolePermissions).toBe(48);
     expect(rolePerms.has(`${fmRole.id}:${auditPerm.id}`)).toBe(false);
     expect(hashMock).toHaveBeenCalledTimes(1);
     expect(accounts.get(adminUser.id)!.password).toBe("hashed:UserChangedPass123!");

@@ -9,6 +9,7 @@ import {
   type AuthScopeStore,
   type AuthUserContext,
 } from "@/modules/auth/service";
+import { generatePublicToken } from "@/modules/qr/service";
 import type {
   CreateLocationInput,
   ReparentLocationInput,
@@ -156,6 +157,7 @@ export async function createLocation(user: AuthUserContext, input: CreateLocatio
         sortOrder: input.sortOrder,
         status: input.status,
         needsVerification: input.needsVerification,
+        publicToken: generatePublicToken(16),
       },
     });
 
@@ -223,6 +225,7 @@ export async function updateLocation(user: AuthUserContext, input: UpdateLocatio
         sortOrder: input.sortOrder,
         status: input.status,
         needsVerification: input.needsVerification,
+        publicToken: generatePublicToken(16),
       },
     });
 

@@ -8,6 +8,7 @@ import {
   scopedAssetFilter,
   type AuthUserContext,
 } from "@/modules/auth/service";
+import { generatePublicToken } from "@/modules/qr/service";
 import { MAX_BATCH_ASSETS, type BatchCreateAssetsInput } from "./schema";
 
 export interface GeneratedAssetCandidate {
@@ -48,6 +49,7 @@ export interface BatchAssetsTx {
       status: string;
       attributes: Prisma.InputJsonValue;
       notes: string | null;
+      publicToken: string;
     }>
   ): Promise<void>;
   createBatchMovement(data: {
@@ -286,6 +288,7 @@ export async function batchCreateAssets(
         status: input.status,
         attributes: input.attributesJson as Prisma.InputJsonValue,
         notes: input.notes ?? null,
+        publicToken: generatePublicToken(16),
       }))
     );
 

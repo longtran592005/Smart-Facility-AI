@@ -302,6 +302,7 @@ model Location {
   attributes        Json     @default("{}")
   status            String
   needsVerification Boolean  @default(false) @map("needs_verification")
+  publicToken       String?  @unique @map("public_token")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
@@ -324,6 +325,7 @@ model Location {
   @@index([typeId])
   @@index([roomTypeId])
   @@index([status])
+  @@index([publicToken])
   @@map("locations")
 }
 
@@ -363,6 +365,7 @@ model Asset {
   status         String
   attributes     Json     @default("{}")
   notes          String?
+  publicToken    String?  @unique @map("public_token")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
@@ -377,6 +380,7 @@ model Asset {
   @@index([categoryId])
   @@index([locationId])
   @@index([status])
+  @@index([publicToken])
   @@map("assets")
 }
 
@@ -493,4 +497,17 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([actorId])
   @@map("audit_logs")
+}
+
+// Bảng lưu bộ đếm rate limit theo cửa sổ thời gian; cron hằng ngày dọn bản ghi cũ hơn 2 ngày
+model RateLimit {
+  id          String   @id @default(cuid())
+  key         String
+  windowStart DateTime @map("window_start")
+  count       Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([key, windowStart])
+  @@index([windowStart])
+  @@map("rate_limits")
 }

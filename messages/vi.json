@@ -20,6 +20,8 @@
     "overview": "Tổng quan",
     "locations": "Cây vị trí",
     "assets": "Tài sản",
+    "qrPrint": "In tem QR",
+    "scan": "Quét mã QR",
     "catalog": "Danh mục",
     "catalogConfig": "Loại & Trạng thái",
     "roomTypes": "Loại phòng",
@@ -244,5 +246,47 @@
       "name": "Họ và tên",
       "temporaryPassword": "Mật khẩu tạm (tối thiểu 10 ký tự)"
     }
+  },
+  "publicQr": {
+    "notFoundTitle": "Không tìm thấy thông tin mã QR",
+    "notFoundDescription": "Mã QR này không tồn tại hoặc đã bị thu hồi.",
+    "scanAgain": "Quét lại mã khác",
+    "assetLabel": "Thiết bị",
+    "locationLabel": "Phòng / Vị trí",
+    "selectCategoryHint": "Loại thiết bị trong phòng (dùng để báo hỏng ở bước tiếp theo):",
+    "faultReportNotice": "Chức năng gửi phiếu báo hỏng trực tiếp sẽ được kích hoạt ở Phần 2B.",
+    "reportFaultButton": "Báo hỏng (sắp kích hoạt ở 2B)",
+    "openManagePage": "Mở trang quản lý"
+  },
+  "qr": {
+    "title": "Quản lý & In tem QR",
+    "description": "Sinh token ngẫu nhiên an toàn, thu hồi tem hỏng/lộ và xuất PDF khổ A4 tại trình duyệt.",
+    "backfillButton": "Tạo token còn thiếu ({locs} phòng, {assets} tài sản)",
+    "tabAssets": "Tài sản",
+    "tabLocations": "Phòng / Vị trí",
+    "select120": "Chọn 120 tem đầu",
+    "printPdf": "Xuất PDF ({count} tem)",
+    "printing": "Đang tạo PDF...",
+    "allLocations": "Tất cả phòng trong phạm vi",
+    "filterButton": "Lọc",
+    "rotateToken": "Thu hồi và cấp lại token mới",
+    "selectAtLeastOne": "Vui lòng chọn ít nhất 1 tem để in.",
+    "pdfGenerated": "Đã tạo xong tệp PDF gồm {count} tem QR.",
+    "pdfError": "Không thể tạo tệp PDF tem QR.",
+    "sizes": {
+      "small": "Tem nhỏ (45 × 28 mm)",
+      "medium": "Tem vừa (60 × 36 mm)",
+      "large": "Tem lớn (90 × 50 mm)"
+    }
+  },
+  "scan": {
+    "title": "Quét mã QR",
+    "description": "Đưa mã QR thiết bị hoặc phòng vào khung camera để mở nhanh trang báo hỏng.",
+    "cameraUnsupported": "Trình duyệt hoặc kết nối chưa hỗ trợ camera (cần HTTPS). Vui lòng nhập mã bên dưới.",
+    "cameraDenied": "Chưa được cấp quyền camera. Bạn có thể nhập token hoặc dán liên kết QR bên dưới.",
+    "manualLabel": "Hoặc nhập token / dán URL QR thủ công",
+    "manualPlaceholder": "Dán URL /q/... hoặc chuỗi token 16 ký tự",
+    "openButton": "Mở",
+    "invalidToken": "Mã QR hoặc token không hợp lệ."
   }
 }

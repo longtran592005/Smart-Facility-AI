@@ -410,6 +410,20 @@ export async function runBaseSeed(
 
   await store.upsertAppSetting(org.id, SEEDED_PERMS_KEY, seededHistory);
 
+  // Cấu hình ngưỡng rate limit mặc định (chỉ tạo nếu chưa có để không ghi đè chỉnh sửa của admin)
+  const existingRateLimitSetting = await store.getAppSetting(org.id, "rate_limit_config");
+  if (!existingRateLimitSetting) {
+    await store.upsertAppSetting(org.id, "rate_limit_config", {
+      ipLimit: 20,
+      ipWindowSeconds: 600,
+      deviceLimit: 10,
+      deviceWindowSeconds: 600,
+      targetLimit: 10,
+      targetWindowSeconds: 600,
+      retentionDays: 2,
+    });
+  }
+
   // 4. LocationTypes
   for (const lt of BASE_LOCATION_TYPES) {
     await store.upsertLocationType({

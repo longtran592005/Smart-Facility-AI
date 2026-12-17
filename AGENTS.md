@@ -173,6 +173,35 @@ import thời khóa biểu → 4 trợ lý chat → 5 dashboard, chấm điểm 
 bất thường, Knapsack, Monte Carlo, A1, B1 → 7 thực nghiệm, triển khai thử, SUS.
 Chỉ làm giai đoạn được giao.
 
+## 14. Giai đoạn 2: quy tắc bổ sung
+- Mã QR chứa URL dạng {BASE}/q/{token}. token là chuỗi ngẫu nhiên không đoán được
+  (>= 16 ký tự, sinh bằng crypto), lưu ở cột public_token. TUYỆT ĐỐI không dùng id nội bộ
+  hay asset_code làm token. Trang công khai /q/{token} chỉ hiển thị thông tin tối thiểu
+  (tên phòng/mã máy, trạng thái), không lộ cấu trúc cây, người dùng, chi phí.
+- Báo hỏng ẩn danh: được phép, KHÔNG captcha, bảo vệ bằng rate limit lưu trong Postgres
+  + honeypot + giới hạn độ dài. Báo cáo ẩn danh KHÔNG tự đổi trạng thái tài sản
+  (xem mục 15).
+- Ảnh: chỉ lưu URL, kích thước, loại trong DB. File ở Vercel Blob. Nén ở trình duyệt
+  (<= 1280px cạnh dài, <= ~200KB), chỉ nhận jpeg/png/webp, tối đa 1 ảnh (ẩn danh) hoặc
+  3 ảnh (đăng nhập). Server kiểm tra lại loại và kích thước. Có chính sách xóa ảnh.
+- Tiết kiệm DB: không lưu base64, không lưu log thô tăng vô hạn, không lưu IP thô
+  (chỉ băm có muối). Dọn dữ liệu tạm bằng cron hằng ngày.
+- Quyền mới (thêm vào src/lib/permissions.ts): qr.manage, fault.report, fault.read,
+  fault.manage, inventory.read, inventory.perform, inventory.manage, notification.read.
+  Gán mặc định: LECTURER có fault.report, fault.read (phạm vi của họ);
+  TECHNICIAN có fault.read, fault.manage, inventory.read, inventory.perform;
+  FACILITY_MANAGER có tất cả quyền mới; ADMIN có tất cả. Seed chỉ BỔ SUNG, không
+  ghi đè tùy chỉnh của admin.
+
+## 15. Quy tắc xác thực báo hỏng ẩn danh
+- Báo hỏng của người đăng nhập có fault.report: trust = VERIFIED, tài sản chuyển
+  trạng thái FAULTY ngay (nếu đang ACTIVE).
+- Báo hỏng ẩn danh: trust = UNVERIFIED, chưa đổi trạng thái tài sản. Khi có >= N thiết bị
+  (cookie thiết bị) KHÁC NHAU báo cùng tài sản trong 24 giờ thì chuyển thành CORROBORATED
+  và đổi trạng thái. N lấy từ app_settings (mặc định 3). Nhân viên có fault.manage
+  có thể xác nhận hoặc bác bỏ thủ công.
+- Mọi ngưỡng, hạn mức, thời gian lưu giữ đều nằm trong app_settings, không hard-code.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

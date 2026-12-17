@@ -1,0 +1,143 @@
+import Link from "next/link";
+import { AlertCircle, ArrowRight, Building2, Monitor, QrCode, Wrench } from "lucide-react";
+import { getTranslations } from "next-intl/server";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { can } from "@/modules/auth/service";
+import { getServerSessionUser } from "@/modules/auth/session";
+import { resolvePublicToken } from "@/modules/qr/service";
+
+export const dynamic = "force-dynamic";
+
+export default async function PublicQrPage({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
+  const { token } = await params;
+  const t = await getTranslations("publicQr");
+
+  const resolved = await resolvePublicToken(token);
+  if (!resolved) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background p-4">
+        <Card className="w-full max-w-md">
+          <CardHeader className="text-center">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
+              <QrCode className="h-5 w-5" />
+            </div>
+            <CardTitle>{t("notFoundTitle")}</CardTitle>
+            <CardDescription>{t("notFoundDescription")}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex justify-center">
+            <Link
+              href="/scan"
+              className="inline-flex h-9 items-center gap-2 rounded-md border border-input bg-card px-4 text-sm font-medium hover:bg-accent"
+            >
+              {t("scanAgain")}
+            </Link>
+          </CardContent>
+        </Card>
+      </main>
+    );
+  }
+
+  // Nếu người dùng đã đăng nhập và có quyền quản lý thì hiển thị thêm liên kết tới trang quản trị
+  const sessionUser = await getServerSessionUser().catch(() => null);
+  let manageHref: string | null = null;
+  if (sessionUser && sessionUser.organizationId === resolved.organizationId) {
+    if (resolved.kind === "ASSET") {
+      const canAsset = await can(sessionUser, "asset.read", null);
+      if (canAsset) {
+        manageHref = `/assets?search=${encodeURIComponent(resolved.assetCode)}`;
+      }
+    } else {
+      const canLoc = await can(sessionUser, "location.read", resolved.id);
+      if (canLoc) {
+        manageHref = "/locations";
+      }
+    }
+  }
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-background p-4">
+      <Card className="w-full max-w-md">
+        <CardHeader className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-primary">
+              {resolved.kind === "ASSET" ? (
+                <Monitor className="h-5 w-5" />
+              ) : (
+                <Building2 className="h-5 w-5" />
+              )}
+              <span className="text-xs font-semibold uppercase tracking-wider">
+                {resolved.kind === "ASSET" ? t("assetLabel") : t("locationLabel")}
+              </span>
+            </div>
+            <Badge
+              variant="outline"
+              style={{ borderColor: resolved.statusColor, color: resolved.statusColor }}
+            >
+              {resolved.statusName}
+            </Badge>
+          </div>
+
+          {resolved.kind === "ASSET" ? (
+            <>
+              <CardTitle className="font-mono text-2xl">{resolved.assetCode}</CardTitle>
+              <CardDescription>
+                {resolved.name} • {resolved.roomCode} ({resolved.roomName})
+              </CardDescription>
+            </>
+          ) : (
+            <>
+              <CardTitle className="text-2xl">{resolved.name}</CardTitle>
+              <CardDescription className="font-mono">{resolved.code}</CardDescription>
+            </>
+          )}
+        </CardHeader>
+
+        <CardContent className="space-y-4">
+          {resolved.kind === "LOCATION" && resolved.categories.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-muted-foreground">{t("selectCategoryHint")}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {resolved.categories.map((cat) => (
+                  <Badge key={cat.id} variant="secondary">
+                    {cat.name}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="rounded-md border border-border bg-secondary/40 p-3 text-xs text-muted-foreground">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <p>{t("faultReportNotice")}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground opacity-80"
+          >
+            <Wrench className="h-4 w-4" />
+            {t("reportFaultButton")}
+          </button>
+
+          {manageHref ? (
+            <Link
+              href={manageHref}
+              className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-input bg-card px-4 text-sm font-medium hover:bg-accent"
+            >
+              {t("openManagePage")}
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          ) : null}
+        </CardContent>
+      </Card>
+    </main>
+  );
+}

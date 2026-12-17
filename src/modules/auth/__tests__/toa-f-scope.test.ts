@@ -155,7 +155,7 @@ describe("Phân quyền trên cây Tòa F (58 phòng)", () => {
     },
   };
 
-  it("người có phạm vi Tòa F thấy toàn bộ 64 node của Tòa F (1 tòa + 5 tầng + 58 phòng)", async () => {
+  it("người có phạm vi Tòa F thấy toàn bộ 64 node thuộc Tòa F (1 tòa + 5 tầng + 58 phòng, không gồm node cha Cơ sở chính)", async () => {
     const mgr: AuthUserContext = { id: "mgr_toa_f", organizationId: "org_tdhtb", isActive: true };
     const visible = await getAccessibleLocationsForSelector(mgr, store);
     expect(visible).toHaveLength(64);

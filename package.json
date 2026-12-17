@@ -16,7 +16,9 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
-    "db:seed:base": "tsx prisma/seed-base.ts"
+    "db:seed:base": "tsx prisma/seed-base.ts",
+    "db:seed:toa-f": "tsx prisma/seed-toa-f.ts",
+    "db:seed:demo-users": "tsx prisma/seed-demo-users.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

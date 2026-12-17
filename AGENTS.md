@@ -94,9 +94,7 @@ UI chỉ gọi service, không viết truy vấn database trực tiếp trong co
   Bộ phận một cửa (máy tính...), một phòng máy tính (CHƯA RÕ tên và số máy).
 - Tầng 2: phòng máy thực hành, văn phòng Kế toán, Tài chính, Phòng hội thảo.
   + F2.09: máy `F209-M1` … `F209-M120`
-  + Một phòng máy khác: máy `F205-M1` … `F205-M120`. TÊN PHÒNG CHƯA XÁC NHẬN
-    (có thể F2.05 hoặc F2.07). Seed tạm với tên "F2.07 (chờ xác nhận)", có cờ
-    `needs_verification`. Không tự quyết định tên phòng.
+  + F2.05: máy `F205-M1` … `F205-M120` (đã xác nhận tên phòng F2.05).
 - Tầng 3 đến 5: phòng học F3.01–F3.16, F4.01–F4.16, F5.01–F5.16 (48 phòng).
   Mỗi phòng học: máy chiếu, bàn ghế, bảng, quạt, đèn, điều hòa (số lượng từng món chưa rõ,
   dùng giá trị mặc định có thể chỉnh trong "mẫu phòng học chuẩn").

@@ -222,6 +222,10 @@ export async function checkPublicFaultRateLimits(params: {
   }
 
   const ipKeyInfo = buildIpRateLimitKey(headersList);
+  if (ipKeyInfo.isFallback) {
+    // Ghi nhận số lần dùng khóa dự phòng vào rate_limits (theo ngày) để phục vụ đo thực nghiệm
+    await checkRateLimit("metric:no-trusted-ip", 1_000_000, 86400, store, nowMs).catch(() => null);
+  }
   const effectiveIpLimit = ipKeyInfo.isFallback
     ? Math.max(1, Math.floor(config.ipLimit / 4))
     : config.ipLimit;

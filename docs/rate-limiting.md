@@ -14,7 +14,8 @@ RETURNING "count"
 ## 1. Xác định IP tin cậy
 - Chỉ đọc header do nền tảng Vercel đặt và chống giả mạo: `x-vercel-forwarded-for` (lấy IP đầu tiên hợp lệ) và `x-real-ip`.
 - Không tin `x-forwarded-for` do client có thể tự gửi/giả mạo.
-- Khi không có IP hợp lệ (môi trường không qua proxy), hệ thống dùng khóa dự phòng `"ip:no-trusted-ip"` với hạn mức chặt hơn (không bỏ qua rate limit).
+- Lưu ý: `x-vercel-forwarded-for` chỉ đáng tin khi Vercel là lớp ngoài cùng tiếp nhận trực tiếp traffic từ internet (không đặt thêm CDN/proxy tự quản lý ở phía trước làm ghi đè/che khuất IP thực).
+- Khi không có IP hợp lệ (môi trường không qua proxy), hệ thống dùng khóa dự phòng `"ip:no-trusted-ip"` với hạn mức chặt hơn (không bỏ qua rate limit). **Hạn chế đã biết**: khóa dự phòng này dùng chung cho mọi request không có IP tin cậy nên có thể ảnh hưởng chéo nếu chạy sau một proxy nội bộ không gắn header chuẩn; hệ thống ghi nhận bộ đếm `metric:no-trusted-ip` trong `rate_limits` để theo dõi thực nghiệm.
 - IP được băm bằng `HMAC-SHA256` với `RATE_LIMIT_SALT` (bắt buộc khai báo, không lưu IP thô).
 
 ## 2. Cửa sổ cố định & Hai cửa sổ cho báo hỏng ẩn danh

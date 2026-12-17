@@ -139,6 +139,18 @@ async function main() {
         create: data,
       });
     },
+    async upsertIssueType(data) {
+      await prisma.issueType.upsert({
+        where: {
+          organizationId_code: { organizationId: data.organizationId, code: data.code },
+        },
+        update: {
+          name: data.name,
+          sortOrder: data.sortOrder,
+        },
+        create: data,
+      });
+    },
     async findUserByEmail(email) {
       return prisma.user.findUnique({
         where: { email },

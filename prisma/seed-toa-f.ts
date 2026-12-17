@@ -272,6 +272,81 @@ async function main() {
       attributesJson: {},
     });
 
+    // 6b. Seed sơ đồ phòng máy F2.05 và F2.09 (4 dãy × 30 cột, is_estimated = true, không ghi đè nếu đã có)
+    async function ensureComputerLabSeatLayout(roomId: string, codePrefix: string) {
+      const existingLayout = await prisma.seatLayout.findUnique({
+        where: { locationId: roomId },
+        select: { id: true },
+      });
+      if (existingLayout) {
+        return;
+      }
+
+      const pcs = await prisma.asset.findMany({
+        where: { organizationId: org!.id, locationId: roomId, categoryId: pcCategory!.id },
+        select: { id: true, assetCode: true },
+      });
+
+      const extractNum = (code: string) => {
+        const m = code.slice(codePrefix.length).match(/^(\d+)$/);
+        return m ? Number(m[1]) : 0;
+      };
+      const sortedPcs = pcs
+        .map((p) => ({ ...p, num: extractNum(p.assetCode) }))
+        .filter((p) => p.num >= 1 && p.num <= 120)
+        .sort((a, b) => a.num - b.num);
+
+      await prisma.$transaction(async (tx) => {
+        const layout = await tx.seatLayout.create({
+          data: {
+            organizationId: org!.id,
+            locationId: roomId,
+            rows: 4,
+            cols: 30,
+            orientation: "FRONT_TO_BACK",
+            rowLabels: ["Dãy 1", "Dãy 2", "Dãy 3", "Dãy 4"],
+            isEstimated: true,
+          },
+        });
+
+        await tx.seatPosition.createMany({
+          data: sortedPcs.map((pc) => ({
+            organizationId: org!.id,
+            layoutId: layout.id,
+            assetId: pc.id,
+            rowIndex: Math.floor((pc.num - 1) / 30) + 1,
+            colIndex: ((pc.num - 1) % 30) + 1,
+          })),
+        });
+
+        // Tạo 4 nhóm máy "Dãy 1..4" tương ứng
+        for (let row = 1; row <= 4; row++) {
+          const group = await tx.assetGroup.create({
+            data: {
+              organizationId: org!.id,
+              locationId: roomId,
+              code: `ROW_${row}`,
+              name: `Dãy ${row}`,
+              groupType: "ROW",
+            },
+          });
+          const rowAssets = sortedPcs.filter((pc) => Math.floor((pc.num - 1) / 30) + 1 === row);
+          if (rowAssets.length > 0) {
+            await tx.assetGroupMember.createMany({
+              data: rowAssets.map((pc) => ({
+                organizationId: org!.id,
+                groupId: group.id,
+                assetId: pc.id,
+              })),
+            });
+          }
+        }
+      });
+    }
+
+    await ensureComputerLabSeatLayout(roomF205.id, "F205-M");
+    await ensureComputerLabSeatLayout(roomF209.id, "F209-M");
+
     // 7. Thống kê kết quả
     const classroomTypeId = rtByCode.get("CLASSROOM")?.id;
     const labTypeId = rtByCode.get("COMPUTER_LAB")?.id;

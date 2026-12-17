@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { headers } from "next/headers";
-import { AlertCircle, ArrowRight, Building2, Monitor, QrCode, Wrench } from "lucide-react";
+import { AlertCircle, ArrowRight, Building2, Grid3X3, Monitor, QrCode } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { prisma } from "@/lib/db";
 import { checkRequiredRuntimeEnv } from "@/lib/env";
 import {
   buildIpRateLimitKey,
@@ -12,6 +13,8 @@ import {
 } from "@/lib/rate-limit";
 import { can } from "@/modules/auth/service";
 import { getServerSessionUser } from "@/modules/auth/session";
+import { listIssueTypes } from "@/modules/maintenance/service";
+import { PublicFaultForm } from "@/modules/maintenance/ui/public-fault-form";
 import { resolvePublicToken } from "@/modules/qr/service";
 
 export const dynamic = "force-dynamic";
@@ -89,6 +92,9 @@ export default async function PublicQrPage({
   // Nếu người dùng đã đăng nhập và có quyền quản lý thì hiển thị thêm liên kết tới trang quản trị
   const sessionUser = await getServerSessionUser().catch(() => null);
   let manageHref: string | null = null;
+  let seatLayoutHref: string | null = null;
+  const targetLocationId = resolved.kind === "ASSET" ? resolved.locationId : resolved.id;
+
   if (sessionUser && sessionUser.organizationId === resolved.organizationId) {
     if (resolved.kind === "ASSET") {
       const canAsset = await can(sessionUser, "asset.read", null);
@@ -101,7 +107,30 @@ export default async function PublicQrPage({
         manageHref = "/locations";
       }
     }
+
+    const [canLocRead, canReportHere] = await Promise.all([
+      can(sessionUser, "location.read", targetLocationId),
+      can(sessionUser, "fault.report", targetLocationId),
+    ]);
+    if ((canLocRead || canReportHere) && targetLocationId) {
+      seatLayoutHref = `/rooms/${targetLocationId}/seats`;
+    }
   }
+
+  const [issueTypes, roomAssets] = await Promise.all([
+    listIssueTypes(resolved.organizationId),
+    resolved.kind === "LOCATION"
+      ? prisma.asset.findMany({
+          where: {
+            organizationId: resolved.organizationId,
+            locationId: resolved.id,
+          },
+          orderBy: { assetCode: "asc" },
+          take: 120,
+          select: { id: true, assetCode: true, name: true, status: true },
+        })
+      : Promise.resolve([]),
+  ]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
@@ -162,14 +191,33 @@ export default async function PublicQrPage({
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled
-            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground opacity-80"
-          >
-            <Wrench className="h-4 w-4" />
-            {t("reportFaultButton")}
-          </button>
+          <PublicFaultForm
+            kind={resolved.kind}
+            locationId={targetLocationId}
+            asset={
+              resolved.kind === "ASSET"
+                ? {
+                    id: resolved.id,
+                    assetCode: resolved.assetCode,
+                    name: resolved.name,
+                  }
+                : undefined
+            }
+            categories={resolved.kind === "LOCATION" ? resolved.categories : []}
+            roomAssets={roomAssets}
+            issueTypes={issueTypes}
+            isAuthenticated={Boolean(sessionUser)}
+          />
+
+          {seatLayoutHref ? (
+            <Link
+              href={seatLayoutHref}
+              className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-input bg-card px-4 text-sm font-medium hover:bg-accent"
+            >
+              <Grid3X3 className="h-4 w-4" />
+              {t("openSeatLayout")}
+            </Link>
+          ) : null}
 
           {manageHref ? (
             <Link

@@ -94,6 +94,12 @@ export interface SeedBaseStore {
     defaultQuantity: number;
     isEstimated: boolean;
   }): Promise<void>;
+  upsertIssueType(data: {
+    organizationId: string;
+    code: string;
+    name: string;
+    sortOrder: number;
+  }): Promise<void>;
   findUserByEmail(email: string): Promise<{ id: string } | null>;
   createAdminUserWithAccount(data: {
     organizationId: string;
@@ -343,6 +349,17 @@ export const BASE_ROOM_TEMPLATES = [
   },
 ] as const;
 
+export const BASE_ISSUE_TYPES = [
+  { code: "NO_POWER", name: "Không lên nguồn", sortOrder: 1 },
+  { code: "DISPLAY", name: "Màn hình", sortOrder: 2 },
+  { code: "PERIPHERAL", name: "Bàn phím / Chuột", sortOrder: 3 },
+  { code: "NETWORK", name: "Mạng", sortOrder: 4 },
+  { code: "SOFTWARE", name: "Phần mềm", sortOrder: 5 },
+  { code: "SLOW", name: "Quá chậm", sortOrder: 6 },
+  { code: "PHYSICAL_DAMAGE", name: "Vỡ / Hư vật lý", sortOrder: 7 },
+  { code: "OTHER", name: "Khác", sortOrder: 8 },
+] as const;
+
 export async function runBaseSeed(
   store: SeedBaseStore,
   config: SeedBaseConfig,
@@ -410,6 +427,14 @@ export async function runBaseSeed(
 
   await store.upsertAppSetting(org.id, SEEDED_PERMS_KEY, seededHistory);
 
+  // 7c. IssueTypes mặc định cho báo hỏng
+  for (const issueDef of BASE_ISSUE_TYPES) {
+    await store.upsertIssueType({
+      organizationId: org.id,
+      ...issueDef,
+    });
+  }
+
   // Cấu hình ngưỡng rate limit mặc định (chỉ tạo nếu chưa có để không ghi đè chỉnh sửa của admin)
   const existingRateLimitSetting = await store.getAppSetting(org.id, "rate_limit_config");
   if (!existingRateLimitSetting) {
@@ -427,6 +452,15 @@ export async function runBaseSeed(
       qrViewLimit: 60,
       qrViewWindowSeconds: 60,
       retentionDays: 2,
+    });
+  }
+
+  // Cấu hình xác thực báo hỏng ẩn danh (mục 15 AGENTS.md)
+  const existingCorroborate = await store.getAppSetting(org.id, "corroborate_config");
+  if (!existingCorroborate) {
+    await store.upsertAppSetting(org.id, "corroborate_config", {
+      thresholdDevices: 3,
+      windowHours: 24,
     });
   }
 

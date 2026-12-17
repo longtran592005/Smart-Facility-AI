@@ -30,6 +30,7 @@ export type PublicTokenResolution =
       kind: "ASSET";
       id: string;
       organizationId: string;
+      locationId: string;
       assetCode: string;
       name: string;
       status: string;
@@ -59,10 +60,11 @@ export interface PublicTokenStore {
   findAssetByToken(token: string): Promise<{
     id: string;
     organizationId: string;
+    locationId?: string;
     assetCode: string;
     name: string;
     status: string;
-    location: { code: string; name: string };
+    location: { id?: string; code: string; name: string };
   } | null>;
   findLocationByToken(token: string): Promise<{
     id: string;
@@ -93,10 +95,11 @@ const prismaPublicTokenStore: PublicTokenStore = {
       select: {
         id: true,
         organizationId: true,
+        locationId: true,
         assetCode: true,
         name: true,
         status: true,
-        location: { select: { code: true, name: true } },
+        location: { select: { id: true, code: true, name: true } },
       },
     });
   },
@@ -157,6 +160,7 @@ export async function resolvePublicToken(
       kind: "ASSET",
       id: asset.id,
       organizationId: asset.organizationId,
+      locationId: asset.locationId ?? asset.location.id ?? "",
       assetCode: asset.assetCode,
       name: asset.name,
       status: asset.status,

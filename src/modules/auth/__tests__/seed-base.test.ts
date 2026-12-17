@@ -91,6 +91,7 @@ function createMemorySeedStore(): {
       return { id: created.id, code: data.code };
     },
     async upsertRoomTemplateItem() {},
+    async upsertIssueType() {},
     async findUserByEmail(email) {
       return users.get(email) ?? null;
     },

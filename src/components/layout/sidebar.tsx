@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Users,
   Boxes,
+  Wrench,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -37,6 +38,7 @@ export function Sidebar({ onCloseMobile }: SidebarProps) {
       items: [
         { href: "/locations", label: t("nav.locations"), icon: FolderTree },
         { href: "/assets", label: t("nav.assets"), icon: Monitor },
+        { href: "/faults", label: t("nav.faults"), icon: Wrench },
         { href: "/qr", label: t("nav.qrPrint"), icon: QrCode },
         { href: "/scan", label: t("nav.scan"), icon: ScanLine },
         { href: "/catalog", label: t("nav.catalogConfig"), icon: Layers },

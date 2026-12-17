@@ -11,6 +11,26 @@ enum TrackingMode {
   BULK
 }
 
+enum FaultTrust {
+  VERIFIED
+  UNVERIFIED
+  CORROBORATED
+  REJECTED
+}
+
+enum FaultStatus {
+  NEW
+  ACKNOWLEDGED
+  FIXED
+  REJECTED
+}
+
+enum FaultSource {
+  QR
+  WEB
+  CHAT_FUTURE
+}
+
 model Organization {
   id        String   @id @default(cuid())
   code      String   @unique
@@ -36,6 +56,14 @@ model Organization {
   roomTemplates     RoomTemplate[]
   roomTemplateItems RoomTemplateItem[]
   auditLogs         AuditLog[]
+  issueTypes        IssueType[]
+  faultReports      FaultReport[]
+  faultReportItems  FaultReportItem[]
+  faultAttachments  FaultAttachment[]
+  seatLayouts       SeatLayout[]
+  seatPositions     SeatPosition[]
+  assetGroups       AssetGroup[]
+  assetGroupMembers AssetGroupMember[]
 
   @@map("organizations")
 }
@@ -82,6 +110,7 @@ model User {
   userScopes     UserScope[]
   assetMovements AssetMovement[] @relation("PerformedMovements")
   auditLogs      AuditLog[]      @relation("AuditActor")
+  faultReports   FaultReport[]   @relation("FaultReporter")
 
   @@index([organizationId])
   @@index([departmentId])
@@ -300,10 +329,11 @@ model Location {
   name              String
   sortOrder         Int      @default(0) @map("sort_order")
   attributes        Json     @default("{}")
-  status            String
-  needsVerification Boolean  @default(false) @map("needs_verification")
-  publicToken       String?  @unique @map("public_token")
-  createdAt         DateTime @default(now()) @map("created_at")
+  status                String
+  needsVerification     Boolean  @default(false) @map("needs_verification")
+  publicToken           String?  @unique @map("public_token")
+  minAvailableThreshold Int?     @map("min_available_threshold")
+  createdAt             DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
   organization  Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -316,6 +346,9 @@ model Location {
   assetStocks   AssetStock[]
   movementsFrom AssetMovement[] @relation("MovementFromLocation")
   movementsTo   AssetMovement[] @relation("MovementToLocation")
+  faultReports  FaultReport[]
+  seatLayout    SeatLayout?
+  assetGroups   AssetGroup[]
 
   @@unique([organizationId, parentId, code])
   @@unique([organizationId, path])
@@ -347,6 +380,7 @@ model AssetCategory {
   assetStocks       AssetStock[]
   assetMovements    AssetMovement[]
   roomTemplateItems RoomTemplateItem[]
+  faultReportItems  FaultReportItem[]
 
   @@unique([organizationId, code])
   @@unique([id, organizationId])
@@ -373,6 +407,9 @@ model Asset {
   category       AssetCategory   @relation(fields: [categoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
   location       Location        @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
   assetMovements AssetMovement[]
+  faultItems     FaultReportItem[]
+  seatPosition   SeatPosition?
+  groupMembers   AssetGroupMember[]
 
   @@unique([organizationId, assetCode])
   @@unique([id, organizationId])
@@ -510,4 +547,175 @@ model RateLimit {
   @@unique([key, windowStart])
   @@index([windowStart])
   @@map("rate_limits")
+}
+
+model IssueType {
+  id                  String   @id @default(cuid())
+  organizationId      String   @map("organization_id")
+  code                String
+  name                String
+  appliesToCategoryId String?  @map("applies_to_category_id")
+  sortOrder           Int      @default(0) @map("sort_order")
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  faultReports FaultReport[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("issue_types")
+}
+
+model FaultReport {
+  id             String      @id @default(cuid())
+  organizationId String      @map("organization_id")
+  locationId     String      @map("location_id")
+  reporterUserId String?     @map("reporter_user_id")
+  deviceHash     String      @map("device_hash")
+  issueTypeId    String      @map("issue_type_id")
+  description    String      @default("")
+  trust          FaultTrust
+  status         FaultStatus @default(NEW)
+  source         FaultSource
+  resolutionNote String?     @map("resolution_note")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+  closedAt       DateTime?   @map("closed_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  location     Location          @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  reporter     User?             @relation("FaultReporter", fields: [reporterUserId, organizationId], references: [id, organizationId], onDelete: SetNull)
+  issueType    IssueType         @relation(fields: [issueTypeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  items        FaultReportItem[]
+  attachments  FaultAttachment[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, createdAt])
+  @@index([locationId, status])
+  @@index([deviceHash, issueTypeId, createdAt])
+  @@map("fault_reports")
+}
+
+model FaultReportItem {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  reportId       String   @map("report_id")
+  assetId        String?  @map("asset_id")
+  categoryId     String   @map("category_id")
+  quantity       Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  report       FaultReport   @relation(fields: [reportId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  asset        Asset?        @relation(fields: [assetId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  category     AssetCategory @relation(fields: [categoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@index([reportId])
+  @@index([assetId])
+  @@index([categoryId])
+  @@map("fault_report_items")
+}
+
+model FaultAttachment {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  reportId       String   @map("report_id")
+  blobUrl        String   @map("blob_url")
+  sizeBytes      Int      @map("size_bytes")
+  contentType    String   @map("content_type")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  report       FaultReport  @relation(fields: [reportId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([reportId])
+  @@map("fault_attachments")
+}
+
+model SeatLayout {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  locationId     String   @map("location_id")
+  rows           Int
+  cols           Int
+  orientation    String   @default("FRONT_TO_BACK")
+  rowLabels      Json?    @map("row_labels")
+  isEstimated    Boolean  @default(true) @map("is_estimated")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  location     Location       @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  positions    SeatPosition[]
+
+  @@unique([locationId])
+  @@unique([locationId, organizationId])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("seat_layouts")
+}
+
+model SeatPosition {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  layoutId       String   @map("layout_id")
+  assetId        String   @map("asset_id")
+  rowIndex       Int      @map("row_index")
+  colIndex       Int      @map("col_index")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  layout       SeatLayout   @relation(fields: [layoutId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([assetId])
+  @@unique([assetId, organizationId])
+  @@unique([layoutId, rowIndex, colIndex])
+  @@index([organizationId])
+  @@index([layoutId])
+  @@map("seat_positions")
+}
+
+model AssetGroup {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  locationId     String   @map("location_id")
+  code           String
+  name           String
+  groupType      String   @default("ROW") @map("group_type")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  location     Location           @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  members      AssetGroupMember[]
+
+  @@unique([organizationId, locationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId, locationId])
+  @@map("asset_groups")
+}
+
+model AssetGroupMember {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  groupId        String   @map("group_id")
+  assetId        String   @map("asset_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  group        AssetGroup   @relation(fields: [groupId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([groupId, assetId])
+  @@index([organizationId])
+  @@index([assetId])
+  @@map("asset_group_members")
 }

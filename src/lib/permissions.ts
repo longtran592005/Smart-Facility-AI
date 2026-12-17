@@ -118,6 +118,48 @@ export const SYSTEM_PERMISSIONS: readonly PermissionDefinition[] = [
     name: "Xem thông báo",
     description: "Xem thông báo sự cố và cảnh báo trong ứng dụng",
   },
+  {
+    code: "ticket.read",
+    module: "tickets",
+    name: "Xem phiếu sửa chữa",
+    description: "Xem danh sách và chi tiết phiếu sửa chữa trong phạm vi",
+  },
+  {
+    code: "ticket.create",
+    module: "tickets",
+    name: "Tạo phiếu sửa chữa",
+    description: "Lập phiếu sửa chữa từ báo cáo hỏng hoặc tạo thủ công",
+  },
+  {
+    code: "ticket.assign",
+    module: "tickets",
+    name: "Phân công phiếu sửa chữa",
+    description: "Giao phiếu sửa chữa cho kỹ thuật viên phụ trách phạm vi",
+  },
+  {
+    code: "ticket.work",
+    module: "tickets",
+    name: "Thực hiện sửa chữa",
+    description: "Cập nhật tiến độ và kết quả xử lý phiếu sửa chữa được giao",
+  },
+  {
+    code: "ticket.accept",
+    module: "tickets",
+    name: "Nghiệm thu phiếu sửa chữa",
+    description: "Nghiệm thu hoàn tất hoặc yêu cầu làm lại phiếu sửa chữa",
+  },
+  {
+    code: "ticket.cost.manage",
+    module: "tickets",
+    name: "Quản lý chi phí sửa chữa",
+    description: "Nhập và chỉnh sửa chi phí nhân công/linh kiện của phiếu",
+  },
+  {
+    code: "supplier.manage",
+    module: "tickets",
+    name: "Quản lý nhà cung cấp",
+    description: "Thêm, sửa và ngừng dùng danh mục nhà cung cấp sửa chữa",
+  },
 ] as const;
 
 export const SYSTEM_ROLE_CODES = {
@@ -164,6 +206,13 @@ export const SYSTEM_ROLES: readonly RoleSeedDefinition[] = [
       "inventory.perform",
       "inventory.manage",
       "notification.read",
+      "ticket.read",
+      "ticket.create",
+      "ticket.assign",
+      "ticket.work",
+      "ticket.accept",
+      "ticket.cost.manage",
+      "supplier.manage",
     ],
   },
   {
@@ -179,13 +228,16 @@ export const SYSTEM_ROLES: readonly RoleSeedDefinition[] = [
       "fault.manage",
       "inventory.read",
       "inventory.perform",
+      "ticket.read",
+      "ticket.work",
+      "ticket.cost.manage",
     ],
   },
   {
     code: SYSTEM_ROLE_CODES.LECTURER,
     name: "Giảng viên",
     description: "Tra cứu thông tin phòng và thiết bị trong phạm vi",
-    permissions: ["location.read", "asset.read", "fault.report", "fault.read"],
+    permissions: ["location.read", "asset.read", "fault.report", "fault.read", "ticket.read"],
   },
   {
     code: SYSTEM_ROLE_CODES.STUDENT,

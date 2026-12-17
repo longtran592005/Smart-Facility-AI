@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import {
   Building2,
   ClipboardCheck,
+  ClipboardList,
   FolderTree,
   LayoutDashboard,
   Layers,
@@ -40,12 +41,14 @@ export function Sidebar({ onCloseMobile }: SidebarProps) {
         { href: "/locations", label: t("nav.locations"), icon: FolderTree },
         { href: "/assets", label: t("nav.assets"), icon: Monitor },
         { href: "/faults", label: t("nav.faults"), icon: Wrench },
+        { href: "/tickets", label: t("nav.tickets"), icon: ClipboardList },
         { href: "/inventory", label: t("nav.inventory"), icon: ClipboardCheck },
         { href: "/qr", label: t("nav.qrPrint"), icon: QrCode },
         { href: "/scan", label: t("nav.scan"), icon: ScanLine },
         { href: "/catalog", label: t("nav.catalogConfig"), icon: Layers },
         { href: "/catalog/room-templates", label: t("nav.roomTemplates"), icon: Layers },
         { href: "/catalog/asset-categories", label: t("nav.assetCategories"), icon: Boxes },
+        { href: "/catalog/suppliers", label: t("nav.suppliers"), icon: Building2 },
       ],
     },
     {

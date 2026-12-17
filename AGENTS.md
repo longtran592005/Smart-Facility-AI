@@ -202,6 +202,13 @@ Chỉ làm giai đoạn được giao.
   có thể xác nhận hoặc bác bỏ thủ công.
 - Mọi ngưỡng, hạn mức, thời gian lưu giữ đều nằm trong app_settings, không hard-code.
 
+## 16. Giai đoạn 3A: Phiếu sửa chữa & chi phí
+- Mã phiếu sửa chữa sinh nguyên tử theo dạng `PS-{năm}-{số thứ tự}` thông qua bảng bộ đếm `ticket_counters` theo tổ chức và năm.
+- Bảng chuyển trạng thái phiếu sửa chữa định nghĩa tập trung tại một chỗ (`NEW → ASSIGNED → IN_PROGRESS ↔ WAITING_PARTS → DONE → ACCEPTED`, `CANCELLED` từ trạng thái chưa `DONE`, và `DONE → IN_PROGRESS` khi từ chối nghiệm thu).
+- Tách người thực hiện (`assigned_to`) và người nghiệm thu (`accepted_by`) theo mặc định; chỉ cho phép tự nghiệm thu khi bật cờ cấu hình trong `app_settings`.
+- Chi phí bảo trì (`maintenance_costs.amount`) lưu bằng số nguyên `BIGINT` (đơn vị đồng VND, `CHECK >= 0`), tuyệt đối không dùng số thực dấu phẩy động.
+- Chính sách SLA (`sla_policies`) mặc định để trống/null cho đến khi quản trị viên cấu hình, không điền số bịa.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

@@ -100,6 +100,18 @@ export interface SeedBaseStore {
     name: string;
     sortOrder: number;
   }): Promise<void>;
+  upsertTicketPriority(data: {
+    organizationId: string;
+    code: string;
+    name: string;
+    color: string;
+    sortOrder: number;
+  }): Promise<{ id: string; code: string }>;
+  ensureSlaPolicy(data: {
+    organizationId: string;
+    priorityId: string;
+    targetHours: number | null;
+  }): Promise<void>;
   findUserByEmail(email: string): Promise<{ id: string } | null>;
   createAdminUserWithAccount(data: {
     organizationId: string;
@@ -224,6 +236,76 @@ export const BASE_SYSTEM_STATUSES = [
     isDefault: false,
     hidesFromScope: false,
   },
+  {
+    entityType: ENTITY_TYPE.TICKET,
+    code: "NEW",
+    name: "Mới tạo",
+    color: "#2563eb",
+    sortOrder: 1,
+    isDefault: true,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.TICKET,
+    code: "ASSIGNED",
+    name: "Đã phân công",
+    color: "#0284c7",
+    sortOrder: 2,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.TICKET,
+    code: "IN_PROGRESS",
+    name: "Đang xử lý",
+    color: "#d97706",
+    sortOrder: 3,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.TICKET,
+    code: "WAITING_PARTS",
+    name: "Chờ linh kiện",
+    color: "#7c3aed",
+    sortOrder: 4,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.TICKET,
+    code: "DONE",
+    name: "Hoàn tất sửa chữa",
+    color: "#059669",
+    sortOrder: 5,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.TICKET,
+    code: "ACCEPTED",
+    name: "Đã nghiệm thu",
+    color: "#16a34a",
+    sortOrder: 6,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+  {
+    entityType: ENTITY_TYPE.TICKET,
+    code: "CANCELLED",
+    name: "Đã hủy",
+    color: "#64748b",
+    sortOrder: 7,
+    isDefault: false,
+    hidesFromScope: false,
+  },
+] as const;
+
+export const BASE_TICKET_PRIORITIES = [
+  { code: "LOW", name: "Thấp", color: "#64748b", sortOrder: 1 },
+  { code: "NORMAL", name: "Bình thường", color: "#2563eb", sortOrder: 2 },
+  { code: "HIGH", name: "Cao", color: "#d97706", sortOrder: 3 },
+  { code: "URGENT", name: "Khẩn cấp", color: "#dc2626", sortOrder: 4 },
 ] as const;
 
 export const BASE_ASSET_CATEGORIES: Array<{
@@ -490,6 +572,25 @@ export async function runBaseSeed(
       closedAttachmentRetentionDays: 90,
       rejectedAnonAttachmentRetentionDays: 7,
       readNotificationRetentionDays: 60,
+    });
+  }
+
+  const existingTicketConfig = await store.getAppSetting(org.id, "ticket_config");
+  if (!existingTicketConfig) {
+    await store.upsertAppSetting(org.id, "ticket_config", {
+      allowSelfAccept: false,
+    });
+  }
+
+  for (const tp of BASE_TICKET_PRIORITIES) {
+    const savedPriority = await store.upsertTicketPriority({
+      organizationId: org.id,
+      ...tp,
+    });
+    await store.ensureSlaPolicy({
+      organizationId: org.id,
+      priorityId: savedPriority.id,
+      targetHours: null,
     });
   }
 

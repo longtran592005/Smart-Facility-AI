@@ -21,6 +21,7 @@
     "locations": "Cây vị trí",
     "assets": "Tài sản",
     "faults": "Báo cáo sự cố",
+    "tickets": "Phiếu sửa chữa",
     "inventory": "Kiểm kê tài sản",
     "qrPrint": "In tem QR",
     "scan": "Quét mã QR",
@@ -29,6 +30,7 @@
     "roomTypes": "Loại phòng",
     "roomTemplates": "Mẫu phòng",
     "assetCategories": "Loại tài sản",
+    "suppliers": "Nhà cung cấp & SLA",
     "access": "Phân quyền",
     "roles": "Vai trò & Quyền",
     "users": "Người dùng & Phạm vi",
@@ -422,6 +424,80 @@
       "ALLOCATION_REQUEST_NEW": "Có đề nghị mượn phòng mới",
       "ALLOCATION_REQUEST_DECIDED": "Đề nghị mượn phòng đã được xử lý"
     }
+  },
+  "tickets": {
+    "title": "Phiếu sửa chữa",
+    "description": "Tiếp nhận báo hỏng, phân công kỹ thuật viên, theo dõi tiến độ SLA, chi phí và nghiệm thu.",
+    "createTitle": "Tạo phiếu sửa chữa mới",
+    "createButton": "Tạo phiếu",
+    "creating": "Đang tạo...",
+    "mineOnly": "Việc của tôi",
+    "overdueOnly": "Quá hạn SLA",
+    "overdueBadge": "Quá hạn SLA",
+    "noSlaConfigured": "Chưa cấu hình SLA",
+    "allStatuses": "Tất cả trạng thái",
+    "allPriorities": "Tất cả mức ưu tiên",
+    "noTickets": "Chưa có phiếu sửa chữa nào phù hợp.",
+    "openDetail": "Chi tiết",
+    "assignLabel": "Phân công kỹ thuật viên",
+    "assignButton": "Giao việc",
+    "unassigned": "Chưa phân công",
+    "itemsTitle": "Thiết bị / Hạng mục sửa chữa",
+    "timelineTitle": "Dòng thời gian xử lý",
+    "commentPlaceholder": "Nhập bình luận hoặc cập nhật hiện trường...",
+    "addComment": "Gửi bình luận",
+    "costsTitle": "Chi phí sửa chữa",
+    "totalCost": "Tổng chi phí: {amount}",
+    "addCost": "Thêm chi phí",
+    "costKinds": {
+      "LABOR": "Nhân công",
+      "PARTS": "Linh kiện / Vật tư",
+      "OTHER": "Chi phí khác"
+    },
+    "outcomes": {
+      "PENDING": "Chờ kết luận",
+      "FIXED": "Đã sửa được",
+      "DISPOSED": "Đề nghị thanh lý",
+      "WAITING_PARTS": "Chờ linh kiện"
+    },
+    "status": {
+      "NEW": "Mới tạo",
+      "ASSIGNED": "Đã phân công",
+      "IN_PROGRESS": "Đang xử lý",
+      "WAITING_PARTS": "Chờ linh kiện",
+      "DONE": "Hoàn tất sửa chữa",
+      "ACCEPTED": "Đã nghiệm thu",
+      "CANCELLED": "Đã hủy"
+    },
+    "priority": {
+      "LOW": "Thấp",
+      "NORMAL": "Bình thường",
+      "HIGH": "Cao",
+      "URGENT": "Khẩn cấp"
+    },
+    "actions": {
+      "start": "Bắt đầu xử lý",
+      "waitingParts": "Chờ linh kiện",
+      "resume": "Tiếp tục xử lý",
+      "done": "Báo hoàn tất",
+      "accept": "Nghiệm thu",
+      "rejectAccept": "Yêu cầu làm lại",
+      "cancel": "Hủy phiếu"
+    },
+    "suppliersTitle": "Nhà cung cấp & Chính sách SLA",
+    "suppliersDescription": "Quản lý đơn vị sửa chữa/vật tư và cấu hình thời hạn SLA theo độ ưu tiên.",
+    "slaUnconfigured": "Chưa cấu hình SLA",
+    "slaHoursLabel": "Hạn xử lý (giờ)",
+    "saveSla": "Lưu SLA"
+  },
+  "assetHistory": {
+    "title": "Lịch sử thiết bị",
+    "faultCount": "Số lần báo hỏng: {count}",
+    "totalCost": "Tổng chi phí sửa chữa: {amount}",
+    "movementsTitle": "Lịch sử điều chuyển & trạng thái",
+    "faultsTitle": "Lịch sử báo cáo sự cố",
+    "ticketsTitle": "Lịch sử phiếu sửa chữa",
+    "empty": "Chưa có dữ liệu lịch sử."
   },
   "qr": {
     "title": "Quản lý & In tem QR",

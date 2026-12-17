@@ -47,6 +47,26 @@ enum InventoryRecordResult {
   UNCOUNTED
 }
 
+enum TicketEventType {
+  COMMENT
+  STATUS
+  ASSIGN
+  COST
+}
+
+enum MaintenanceCostKind {
+  LABOR
+  PARTS
+  OTHER
+}
+
+enum TicketItemOutcome {
+  PENDING
+  FIXED
+  DISPOSED
+  WAITING_PARTS
+}
+
 model Organization {
   id        String   @id @default(cuid())
   code      String   @unique
@@ -83,6 +103,14 @@ model Organization {
   inventorySessions InventorySession[]
   inventoryRecords  InventoryRecord[]
   notifications     Notification[]
+  suppliers         Supplier[]
+  ticketCounters    TicketCounter[]
+  ticketPriorities  TicketPriority[]
+  slaPolicies       SlaPolicy[]
+  maintenanceTickets MaintenanceTicket[]
+  ticketItems       TicketItem[]
+  ticketEvents      TicketEvent[]
+  maintenanceCosts  MaintenanceCost[]
   assetGroupMembers AssetGroupMember[]
 
   @@map("organizations")
@@ -133,8 +161,13 @@ model User {
   faultReports       FaultReport[]      @relation("FaultReporter")
   createdInventories InventorySession[] @relation("InventoryCreatedBy")
   submittedInventories InventorySession[] @relation("InventorySubmittedBy")
-  appliedInventories InventorySession[] @relation("InventoryAppliedBy")
-  notifications      Notification[]
+  appliedInventories   InventorySession[] @relation("InventoryAppliedBy")
+  notifications        Notification[]
+  createdTickets       MaintenanceTicket[] @relation("TicketCreatedBy")
+  assignedTickets      MaintenanceTicket[] @relation("TicketAssignedTo")
+  acceptedTickets      MaintenanceTicket[] @relation("TicketAcceptedBy")
+  ticketEvents         TicketEvent[]
+  maintenanceCosts     MaintenanceCost[]
 
   @@index([organizationId])
   @@index([departmentId])
@@ -378,6 +411,7 @@ model Location {
   inventorySessions    InventorySession[]
   inventoryRecords     InventoryRecord[] @relation("InventoryRecordLocation")
   misplacedRecords     InventoryRecord[] @relation("InventoryMisplacedLocation")
+  maintenanceTickets   MaintenanceTicket[]
 
   @@unique([organizationId, parentId, code])
   @@unique([organizationId, path])
@@ -412,6 +446,7 @@ model AssetCategory {
   faultReportItems   FaultReportItem[]
   thresholdLocations Location[]         @relation("LocationThresholdCategory")
   inventoryRecords   InventoryRecord[]
+  ticketItems        TicketItem[]
 
   @@unique([organizationId, code])
   @@unique([id, organizationId])
@@ -442,6 +477,7 @@ model Asset {
   seatPosition     SeatPosition?
   groupMembers     AssetGroupMember[]
   inventoryRecords InventoryRecord[]
+  ticketItems      TicketItem[]
 
   @@unique([organizationId, assetCode])
   @@unique([id, organizationId])
@@ -615,14 +651,16 @@ model FaultReport {
   status         FaultStatus @default(NEW)
   source         FaultSource
   resolutionNote String?     @map("resolution_note")
+  ticketId       String?     @map("ticket_id")
   createdAt      DateTime    @default(now()) @map("created_at")
   updatedAt      DateTime    @updatedAt @map("updated_at")
   closedAt       DateTime?   @map("closed_at")
 
-  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  location     Location          @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  reporter     User?             @relation("FaultReporter", fields: [reporterUserId, organizationId], references: [id, organizationId], onDelete: SetNull)
-  issueType    IssueType         @relation(fields: [issueTypeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  location     Location           @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  reporter     User?              @relation("FaultReporter", fields: [reporterUserId, organizationId], references: [id, organizationId], onDelete: SetNull)
+  issueType    IssueType          @relation(fields: [issueTypeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  ticket       MaintenanceTicket? @relation("TicketFaultReports", fields: [ticketId, organizationId], references: [id, organizationId], onDelete: SetNull)
   items        FaultReportItem[]
   attachments  FaultAttachment[]
 
@@ -631,6 +669,7 @@ model FaultReport {
   @@index([organizationId, createdAt])
   @@index([locationId, status])
   @@index([locationId, createdAt])
+  @@index([ticketId])
   @@index([deviceHash, issueTypeId, createdAt])
   @@map("fault_reports")
 }
@@ -852,4 +891,167 @@ model Notification {
 
   @@index([organizationId, userId, readAt, createdAt])
   @@map("notifications")
+}
+
+model Supplier {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  name           String
+  contactInfo    String?  @map("contact_info")
+  notes          String?
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  maintenanceCosts MaintenanceCost[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, isActive])
+  @@map("suppliers")
+}
+
+model TicketCounter {
+  id             String @id @default(cuid())
+  organizationId String @map("organization_id")
+  year           Int
+  lastSeq        Int    @default(0) @map("last_seq")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, year])
+  @@map("ticket_counters")
+}
+
+model TicketPriority {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  code           String
+  name           String
+  color          String   @default("#64748b")
+  sortOrder      Int      @default(0) @map("sort_order")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  slaPolicy    SlaPolicy?
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("ticket_priorities")
+}
+
+model SlaPolicy {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  priorityId     String   @map("priority_id")
+  targetHours    Int?     @map("target_hours")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  priority     TicketPriority @relation(fields: [priorityId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([priorityId])
+  @@unique([priorityId, organizationId])
+  @@map("sla_policies")
+}
+
+model MaintenanceTicket {
+  id                  String    @id @default(cuid())
+  organizationId      String    @map("organization_id")
+  code                String
+  locationId          String    @map("location_id")
+  title               String
+  description         String    @default("")
+  priority            String
+  status              String
+  sourceFaultReportId String?   @map("source_fault_report_id")
+  createdById         String    @map("created_by")
+  assignedToId        String?   @map("assigned_to")
+  dueAt               DateTime? @map("due_at")
+  startedAt           DateTime? @map("started_at")
+  completedAt         DateTime? @map("completed_at")
+  acceptedAt          DateTime? @map("accepted_at")
+  acceptedById        String?   @map("accepted_by")
+  resolutionNote      String?   @map("resolution_note")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  location     Location          @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    User              @relation("TicketCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  assignedTo   User?             @relation("TicketAssignedTo", fields: [assignedToId, organizationId], references: [id, organizationId], onDelete: SetNull)
+  acceptedBy   User?             @relation("TicketAcceptedBy", fields: [acceptedById, organizationId], references: [id, organizationId], onDelete: SetNull)
+  faultReports FaultReport[]     @relation("TicketFaultReports")
+  items        TicketItem[]
+  events       TicketEvent[]
+  costs        MaintenanceCost[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId, status, priority])
+  @@index([locationId, status])
+  @@index([assignedToId, status])
+  @@map("maintenance_tickets")
+}
+
+model TicketItem {
+  id             String            @id @default(cuid())
+  organizationId String            @map("organization_id")
+  ticketId       String            @map("ticket_id")
+  assetId        String?           @map("asset_id")
+  categoryId     String            @map("category_id")
+  quantity       Int               @default(1)
+  outcome        TicketItemOutcome @default(PENDING)
+  createdAt      DateTime          @default(now()) @map("created_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  ticket       MaintenanceTicket @relation(fields: [ticketId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  asset        Asset?            @relation(fields: [assetId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  category     AssetCategory     @relation(fields: [categoryId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId, ticketId])
+  @@index([assetId])
+  @@map("ticket_items")
+}
+
+model TicketEvent {
+  id             String          @id @default(cuid())
+  organizationId String          @map("organization_id")
+  ticketId       String          @map("ticket_id")
+  type           TicketEventType
+  actorId        String          @map("actor_id")
+  content        String
+  metadata       Json?
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  ticket       MaintenanceTicket @relation(fields: [ticketId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  actor        User              @relation(fields: [actorId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId, ticketId, createdAt])
+  @@map("ticket_events")
+}
+
+model MaintenanceCost {
+  id             String              @id @default(cuid())
+  organizationId String              @map("organization_id")
+  ticketId       String              @map("ticket_id")
+  kind           MaintenanceCostKind
+  amount         BigInt
+  supplierId     String?             @map("supplier_id")
+  description    String              @default("")
+  createdById    String              @map("created_by")
+  createdAt      DateTime            @default(now()) @map("created_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  ticket       MaintenanceTicket @relation(fields: [ticketId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  supplier     Supplier?         @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: SetNull)
+  createdBy    User              @relation(fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId, ticketId])
+  @@index([supplierId])
+  @@map("maintenance_costs")
 }

@@ -151,6 +151,27 @@ async function main() {
         create: data,
       });
     },
+    async upsertTicketPriority(data) {
+      return prisma.ticketPriority.upsert({
+        where: {
+          organizationId_code: { organizationId: data.organizationId, code: data.code },
+        },
+        update: {
+          name: data.name,
+          color: data.color,
+          sortOrder: data.sortOrder,
+        },
+        create: data,
+        select: { id: true, code: true },
+      });
+    },
+    async ensureSlaPolicy(data) {
+      await prisma.slaPolicy.upsert({
+        where: { priorityId: data.priorityId },
+        update: {},
+        create: data,
+      });
+    },
     async findUserByEmail(email) {
       return prisma.user.findUnique({
         where: { email },

@@ -160,6 +160,42 @@ export const SYSTEM_PERMISSIONS: readonly PermissionDefinition[] = [
     name: "Quản lý nhà cung cấp",
     description: "Thêm, sửa và ngừng dùng danh mục nhà cung cấp sửa chữa",
   },
+  {
+    code: "allocation.read",
+    module: "allocations",
+    name: "Xem lịch phân phòng",
+    description: "Xem lịch sử dụng phòng và thiết bị di động trong phạm vi",
+  },
+  {
+    code: "allocation.manage",
+    module: "allocations",
+    name: "Quản lý phân phòng",
+    description: "Tạo, sửa, hủy lịch phân phòng và cho mượn thiết bị kèm lịch",
+  },
+  {
+    code: "allocation.request",
+    module: "allocations",
+    name: "Gửi đề nghị mượn phòng",
+    description: "Tạo và hủy đề nghị mượn phòng đang chờ duyệt",
+  },
+  {
+    code: "allocation.approve",
+    module: "allocations",
+    name: "Duyệt đề nghị mượn phòng",
+    description: "Phê duyệt, điều phối sang phòng khác hoặc từ chối đề nghị mượn phòng",
+  },
+  {
+    code: "party.manage",
+    module: "allocations",
+    name: "Quản lý đơn vị sử dụng",
+    description: "Quản lý danh mục lớp học, khoa/đơn vị, giảng viên và đối tác ngoài",
+  },
+  {
+    code: "timetable.import",
+    module: "imports",
+    name: "Import thời khóa biểu & tài sản",
+    description: "Nhập dữ liệu thời khóa biểu và sổ kiểm kê từ Excel/CSV",
+  },
 ] as const;
 
 export const SYSTEM_ROLE_CODES = {
@@ -213,6 +249,12 @@ export const SYSTEM_ROLES: readonly RoleSeedDefinition[] = [
       "ticket.accept",
       "ticket.cost.manage",
       "supplier.manage",
+      "allocation.read",
+      "allocation.manage",
+      "allocation.request",
+      "allocation.approve",
+      "party.manage",
+      "timetable.import",
     ],
   },
   {
@@ -231,13 +273,22 @@ export const SYSTEM_ROLES: readonly RoleSeedDefinition[] = [
       "ticket.read",
       "ticket.work",
       "ticket.cost.manage",
+      "allocation.read",
     ],
   },
   {
     code: SYSTEM_ROLE_CODES.LECTURER,
     name: "Giảng viên",
     description: "Tra cứu thông tin phòng và thiết bị trong phạm vi",
-    permissions: ["location.read", "asset.read", "fault.report", "fault.read", "ticket.read"],
+    permissions: [
+      "location.read",
+      "asset.read",
+      "fault.report",
+      "fault.read",
+      "ticket.read",
+      "allocation.read",
+      "allocation.request",
+    ],
   },
   {
     code: SYSTEM_ROLE_CODES.STUDENT,

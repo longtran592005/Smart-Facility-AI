@@ -64,6 +64,7 @@ export interface SeedBaseStore {
     sortOrder: number;
     isDefault: boolean;
     hidesFromScope: boolean;
+    blocksAllocation?: boolean;
   }): Promise<void>;
   upsertAssetCategory(data: {
     organizationId: string;
@@ -72,6 +73,7 @@ export interface SeedBaseStore {
     shortCode: string | null;
     trackingMode: "SERIALIZED" | "BULK";
     codePattern: string | null;
+    isPortable?: boolean;
     attributeSchema: Array<{
       key: string;
       label: string;
@@ -111,6 +113,18 @@ export interface SeedBaseStore {
     organizationId: string;
     priorityId: string;
     targetHours: number | null;
+  }): Promise<void>;
+  upsertPartyType(data: {
+    organizationId: string;
+    code: string;
+    name: string;
+    sortOrder: number;
+  }): Promise<void>;
+  upsertAllocationPurpose(data: {
+    organizationId: string;
+    code: string;
+    name: string;
+    sortOrder: number;
   }): Promise<void>;
   findUserByEmail(email: string): Promise<{ id: string } | null>;
   createAdminUserWithAccount(data: {
@@ -299,6 +313,23 @@ export const BASE_SYSTEM_STATUSES = [
     isDefault: false,
     hidesFromScope: false,
   },
+] as const;
+
+export const BASE_PARTY_TYPES = [
+  { code: "CLASS", name: "Lớp học", sortOrder: 1 },
+  { code: "FACULTY", name: "Khoa / Đơn vị", sortOrder: 2 },
+  { code: "LECTURER", name: "Giảng viên", sortOrder: 3 },
+  { code: "EXTERNAL", name: "Đơn vị ngoài", sortOrder: 4 },
+] as const;
+
+export const BASE_ALLOCATION_PURPOSES = [
+  { code: "LECTURE", name: "Học lý thuyết", sortOrder: 1 },
+  { code: "PRACTICE", name: "Thực hành", sortOrder: 2 },
+  { code: "EXAM", name: "Thi", sortOrder: 3 },
+  { code: "MEETING", name: "Họp", sortOrder: 4 },
+  { code: "SEMINAR", name: "Hội thảo", sortOrder: 5 },
+  { code: "CLUB", name: "Sinh hoạt CLB", sortOrder: 6 },
+  { code: "OTHER", name: "Khác", sortOrder: 7 },
 ] as const;
 
 export const BASE_TICKET_PRIORITIES = [
@@ -594,6 +625,20 @@ export async function runBaseSeed(
     });
   }
 
+  for (const pt of BASE_PARTY_TYPES) {
+    await store.upsertPartyType({
+      organizationId: org.id,
+      ...pt,
+    });
+  }
+
+  for (const ap of BASE_ALLOCATION_PURPOSES) {
+    await store.upsertAllocationPurpose({
+      organizationId: org.id,
+      ...ap,
+    });
+  }
+
   // 4. LocationTypes
   for (const lt of BASE_LOCATION_TYPES) {
     await store.upsertLocationType({
@@ -622,6 +667,9 @@ export async function runBaseSeed(
     await store.upsertSystemStatus({
       organizationId: org.id,
       ...st,
+      blocksAllocation:
+        st.entityType === ENTITY_TYPE.LOCATION &&
+        (st.code === "CLOSED" || st.code === "HIDDEN"),
     });
   }
 
@@ -631,6 +679,7 @@ export async function runBaseSeed(
     const savedCat = await store.upsertAssetCategory({
       organizationId: org.id,
       ...cat,
+      isPortable: cat.code === "SPEAKER" || cat.code === "MICROPHONE",
     });
     categoryIdByCode.set(savedCat.code, savedCat.id);
   }

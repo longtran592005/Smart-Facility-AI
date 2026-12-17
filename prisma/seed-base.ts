@@ -93,6 +93,9 @@ async function main() {
           sortOrder: data.sortOrder,
           isDefault: data.isDefault,
           hidesFromScope: data.hidesFromScope,
+          ...(data.blocksAllocation !== undefined
+            ? { blocksAllocation: data.blocksAllocation }
+            : {}),
         },
         create: data,
       });
@@ -108,6 +111,7 @@ async function main() {
           trackingMode: data.trackingMode,
           codePattern: data.codePattern,
           attributeSchema: data.attributeSchema,
+          ...(data.isPortable !== undefined ? { isPortable: data.isPortable } : {}),
         },
         create: data,
         select: { id: true, code: true },
@@ -169,6 +173,24 @@ async function main() {
       await prisma.slaPolicy.upsert({
         where: { priorityId: data.priorityId },
         update: {},
+        create: data,
+      });
+    },
+    async upsertPartyType(data) {
+      await prisma.partyType.upsert({
+        where: {
+          organizationId_code: { organizationId: data.organizationId, code: data.code },
+        },
+        update: { name: data.name, sortOrder: data.sortOrder },
+        create: data,
+      });
+    },
+    async upsertAllocationPurpose(data) {
+      await prisma.allocationPurpose.upsert({
+        where: {
+          organizationId_code: { organizationId: data.organizationId, code: data.code },
+        },
+        update: { name: data.name, sortOrder: data.sortOrder },
         create: data,
       });
     },

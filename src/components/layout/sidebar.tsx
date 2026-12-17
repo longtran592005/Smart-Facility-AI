@@ -5,8 +5,11 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   Building2,
+  CalendarDays,
+  CalendarPlus,
   ClipboardCheck,
   ClipboardList,
+  Clock,
   FolderTree,
   LayoutDashboard,
   Layers,
@@ -42,6 +45,8 @@ export function Sidebar({ onCloseMobile }: SidebarProps) {
         { href: "/assets", label: t("nav.assets"), icon: Monitor },
         { href: "/faults", label: t("nav.faults"), icon: Wrench },
         { href: "/tickets", label: t("nav.tickets"), icon: ClipboardList },
+        { href: "/allocations", label: t("nav.allocations"), icon: CalendarDays },
+        { href: "/allocations/requests", label: t("nav.roomRequests"), icon: CalendarPlus },
         { href: "/inventory", label: t("nav.inventory"), icon: ClipboardCheck },
         { href: "/qr", label: t("nav.qrPrint"), icon: QrCode },
         { href: "/scan", label: t("nav.scan"), icon: ScanLine },
@@ -49,6 +54,9 @@ export function Sidebar({ onCloseMobile }: SidebarProps) {
         { href: "/catalog/room-templates", label: t("nav.roomTemplates"), icon: Layers },
         { href: "/catalog/asset-categories", label: t("nav.assetCategories"), icon: Boxes },
         { href: "/catalog/suppliers", label: t("nav.suppliers"), icon: Building2 },
+        { href: "/catalog/parties", label: t("nav.parties"), icon: Users },
+        { href: "/catalog/class-periods", label: t("nav.classPeriods"), icon: Clock },
+        { href: "/catalog/purposes", label: t("nav.purposes"), icon: Layers },
       ],
     },
     {

@@ -67,6 +67,23 @@ enum TicketItemOutcome {
   WAITING_PARTS
 }
 
+enum AllocationStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+enum RoomRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum AllocationAssetStatus {
+  BORROWED
+  RETURNED
+}
+
 model Organization {
   id        String   @id @default(cuid())
   code      String   @unique
@@ -111,6 +128,14 @@ model Organization {
   ticketItems       TicketItem[]
   ticketEvents      TicketEvent[]
   maintenanceCosts  MaintenanceCost[]
+  partyTypes        PartyType[]
+  parties           Party[]
+  allocationPurposes AllocationPurpose[]
+  classPeriods      ClassPeriod[]
+  allocationSeries  AllocationSeries[]
+  roomAllocations   RoomAllocation[]
+  roomRequests      RoomRequest[]
+  allocationAssets  AllocationAsset[]
   assetGroupMembers AssetGroupMember[]
 
   @@map("organizations")
@@ -130,6 +155,7 @@ model Department {
   parent       Department?  @relation("DepartmentHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
   children     Department[] @relation("DepartmentHierarchy")
   users        User[]
+  parties      Party[]
 
   @@unique([organizationId, code])
   @@unique([id, organizationId])
@@ -168,6 +194,11 @@ model User {
   acceptedTickets      MaintenanceTicket[] @relation("TicketAcceptedBy")
   ticketEvents         TicketEvent[]
   maintenanceCosts     MaintenanceCost[]
+  parties              Party[]
+  createdAllocations   RoomAllocation[] @relation("AllocationCreatedBy")
+  createdSeries        AllocationSeries[]
+  submittedRoomRequests RoomRequest[]   @relation("RoomRequestRequester")
+  decidedRoomRequests  RoomRequest[]    @relation("RoomRequestDecider")
 
   @@index([organizationId])
   @@index([departmentId])
@@ -307,8 +338,9 @@ model SystemStatus {
   color          String
   sortOrder      Int      @default(0) @map("sort_order")
   isActive       Boolean  @default(true) @map("is_active")
-  isDefault      Boolean  @default(false) @map("is_default")
-  hidesFromScope Boolean  @default(false) @map("hides_from_scope")
+  isDefault        Boolean  @default(false) @map("is_default")
+  hidesFromScope   Boolean  @default(false) @map("hides_from_scope")
+  blocksAllocation Boolean  @default(false) @map("blocks_allocation")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
@@ -391,6 +423,7 @@ model Location {
   publicToken             String?  @unique @map("public_token")
   minAvailableThreshold   Int?     @map("min_available_threshold")
   minAvailableCategoryId  String?  @map("min_available_category_id")
+  capacity                Int?
   createdAt               DateTime @default(now()) @map("created_at")
   updatedAt               DateTime @updatedAt @map("updated_at")
 
@@ -412,6 +445,9 @@ model Location {
   inventoryRecords     InventoryRecord[] @relation("InventoryRecordLocation")
   misplacedRecords     InventoryRecord[] @relation("InventoryMisplacedLocation")
   maintenanceTickets   MaintenanceTicket[]
+  allocationSeries     AllocationSeries[]
+  roomAllocations      RoomAllocation[]
+  roomRequests         RoomRequest[]
 
   @@unique([organizationId, parentId, code])
   @@unique([organizationId, path])
@@ -434,6 +470,7 @@ model AssetCategory {
   trackingMode    TrackingMode @map("tracking_mode")
   codePattern     String?      @map("code_pattern")
   attributeSchema Json         @default("[]") @map("attribute_schema")
+  isPortable      Boolean      @default(false) @map("is_portable")
   isActive        Boolean      @default(true) @map("is_active")
   createdAt       DateTime     @default(now()) @map("created_at")
   updatedAt       DateTime     @updatedAt @map("updated_at")
@@ -478,6 +515,7 @@ model Asset {
   groupMembers     AssetGroupMember[]
   inventoryRecords InventoryRecord[]
   ticketItems      TicketItem[]
+  allocationAssets AllocationAsset[]
 
   @@unique([organizationId, assetCode])
   @@unique([id, organizationId])
@@ -1054,4 +1092,205 @@ model MaintenanceCost {
   @@index([organizationId, ticketId])
   @@index([supplierId])
   @@map("maintenance_costs")
+}
+
+model PartyType {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  code           String
+  name           String
+  sortOrder      Int      @default(0) @map("sort_order")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  parties      Party[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("party_types")
+}
+
+model Party {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  partyTypeId    String   @map("party_type_id")
+  code           String
+  name           String
+  departmentId   String?  @map("department_id")
+  headcount      Int?
+  userId         String?  @map("user_id")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  partyType        PartyType          @relation(fields: [partyTypeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department       Department?        @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: SetNull)
+  user             User?              @relation(fields: [userId, organizationId], references: [id, organizationId], onDelete: SetNull)
+  allocationSeries AllocationSeries[]
+  roomAllocations  RoomAllocation[]
+  roomRequests     RoomRequest[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId, isActive])
+  @@map("parties")
+}
+
+model AllocationPurpose {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  code           String
+  name           String
+  sortOrder      Int      @default(0) @map("sort_order")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  allocationSeries AllocationSeries[]
+  roomAllocations  RoomAllocation[]
+  roomRequests     RoomRequest[]
+
+  @@unique([organizationId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("allocation_purposes")
+}
+
+model ClassPeriod {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  periodNumber   Int      @map("period_number")
+  name           String
+  startTime      String   @map("start_time") // HH:mm theo múi giờ Asia/Ho_Chi_Minh
+  endTime        String   @map("end_time")   // HH:mm theo múi giờ Asia/Ho_Chi_Minh
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, periodNumber])
+  @@index([organizationId])
+  @@map("class_periods")
+}
+
+model AllocationSeries {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  locationId     String   @map("location_id")
+  partyId        String   @map("party_id")
+  purposeId      String   @map("purpose_id")
+  title          String
+  headcount      Int?
+  dayOfWeek      Int      @map("day_of_week") // 1 = Thứ 2 .. 7 = Chủ nhật (ISO)
+  startTime      String   @map("start_time")  // HH:mm Asia/Ho_Chi_Minh
+  endTime        String   @map("end_time")    // HH:mm Asia/Ho_Chi_Minh
+  startDate      String   @map("start_date")  // YYYY-MM-DD
+  weekCount      Int      @map("week_count")
+  timezone       String   @default("Asia/Ho_Chi_Minh")
+  createdById    String   @map("created_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  location     Location          @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  party        Party             @relation(fields: [partyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  purpose      AllocationPurpose @relation(fields: [purposeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    User              @relation(fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  allocations  RoomAllocation[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, locationId])
+  @@map("allocation_series")
+}
+
+model RoomRequest {
+  id                  String            @id @default(cuid())
+  organizationId      String            @map("organization_id")
+  requesterUserId     String            @map("requester_user_id")
+  partyId             String            @map("party_id")
+  purposeId           String            @map("purpose_id")
+  preferredLocationId String?           @map("preferred_location_id")
+  title               String
+  headcount           Int?
+  startsAt            DateTime          @map("starts_at") @db.Timestamptz(3)
+  endsAt              DateTime          @map("ends_at") @db.Timestamptz(3)
+  recurrenceRule      Json?             @map("recurrence_rule")
+  requiredCategories  Json?             @map("required_categories")
+  status              RoomRequestStatus @default(PENDING)
+  decidedById         String?           @map("decided_by")
+  decisionReason      String?           @map("decision_reason")
+  decidedAt           DateTime?         @map("decided_at")
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+
+  organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  requester         User              @relation("RoomRequestRequester", fields: [requesterUserId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  party             Party             @relation(fields: [partyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  purpose           AllocationPurpose @relation(fields: [purposeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  preferredLocation Location?         @relation(fields: [preferredLocationId, organizationId], references: [id, organizationId], onDelete: SetNull)
+  decidedBy         User?             @relation("RoomRequestDecider", fields: [decidedById, organizationId], references: [id, organizationId], onDelete: SetNull)
+  allocations       RoomAllocation[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status, startsAt])
+  @@map("room_requests")
+}
+
+model RoomAllocation {
+  id             String           @id @default(cuid())
+  organizationId String           @map("organization_id")
+  locationId     String           @map("location_id")
+  partyId        String           @map("party_id")
+  purposeId      String           @map("purpose_id")
+  title          String
+  headcount      Int?
+  startsAt       DateTime         @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime         @map("ends_at") @db.Timestamptz(3)
+  status         AllocationStatus @default(CONFIRMED)
+  seriesId       String?          @map("series_id")
+  requestId      String?          @map("request_id")
+  createdById    String           @map("created_by")
+  note           String?
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  location     Location          @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  party        Party             @relation(fields: [partyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  purpose      AllocationPurpose @relation(fields: [purposeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  series       AllocationSeries? @relation(fields: [seriesId, organizationId], references: [id, organizationId], onDelete: SetNull)
+  request      RoomRequest?      @relation(fields: [requestId, organizationId], references: [id, organizationId], onDelete: SetNull)
+  createdBy    User              @relation("AllocationCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  assets       AllocationAsset[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, locationId, startsAt, endsAt])
+  @@index([seriesId])
+  @@map("room_allocations")
+}
+
+model AllocationAsset {
+  id              String                @id @default(cuid())
+  organizationId  String                @map("organization_id")
+  allocationId    String                @map("allocation_id")
+  assetId         String                @map("asset_id")
+  startsAt        DateTime              @map("starts_at") @db.Timestamptz(3)
+  endsAt          DateTime              @map("ends_at") @db.Timestamptz(3)
+  status          AllocationAssetStatus @default(BORROWED)
+  returnedAt      DateTime?             @map("returned_at")
+  returnCondition String?               @map("return_condition")
+  createdAt       DateTime              @default(now()) @map("created_at")
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  allocation   RoomAllocation @relation(fields: [allocationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  asset        Asset          @relation(fields: [assetId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([allocationId, assetId])
+  @@index([organizationId, assetId, startsAt, endsAt])
+  @@map("allocation_assets")
 }

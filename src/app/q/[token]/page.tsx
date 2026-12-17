@@ -14,6 +14,7 @@ import {
 import { can } from "@/modules/auth/service";
 import { getServerSessionUser } from "@/modules/auth/session";
 import { findOpenInventorySessionForLocation } from "@/modules/inventory/service";
+import { getCurrentRoomUsage } from "@/modules/allocations/service";
 import { listIssueTypes } from "@/modules/maintenance/service";
 import { PublicFaultForm } from "@/modules/maintenance/ui/public-fault-form";
 import { resolvePublicToken } from "@/modules/qr/service";
@@ -95,6 +96,7 @@ export default async function PublicQrPage({
   let manageHref: string | null = null;
   let seatLayoutHref: string | null = null;
   let inventoryHref: string | null = null;
+  let currentUsageText: string | null = null;
   const targetLocationId = resolved.kind === "ASSET" ? resolved.locationId : resolved.id;
 
   if (sessionUser && sessionUser.organizationId === resolved.organizationId) {
@@ -125,6 +127,12 @@ export default async function PublicQrPage({
       );
       if (openInv) {
         inventoryHref = `/inventory/${openInv.id}`;
+      }
+    }
+    if (targetLocationId) {
+      const usage = await getCurrentRoomUsage(resolved.organizationId, targetLocationId);
+      if (usage) {
+        currentUsageText = `${usage.party.name} (${usage.endsAt.toLocaleTimeString("vi-VN")})`;
       }
     }
   }
@@ -202,6 +210,12 @@ export default async function PublicQrPage({
               <p>{t("faultReportNotice")}</p>
             </div>
           </div>
+
+          {currentUsageText ? (
+            <div className="rounded-md border border-primary/30 bg-primary/5 p-2.5 text-xs font-medium text-primary">
+              Đang được dùng bởi {currentUsageText}
+            </div>
+          ) : null}
 
           <PublicFaultForm
             kind={resolved.kind}

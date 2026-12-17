@@ -96,6 +96,8 @@ function createMemorySeedStore(): {
       return { id: nextId("tp"), code: data.code };
     },
     async ensureSlaPolicy() {},
+    async upsertPartyType() {},
+    async upsertAllocationPurpose() {},
     async findUserByEmail(email) {
       return users.get(email) ?? null;
     },
@@ -179,7 +181,7 @@ describe("Seed nền 4A (runBaseSeed)", () => {
       organizations: 1,
       permissions: SYSTEM_PERMISSIONS.length,
       roles: 5,
-      rolePermissions: 67,
+      rolePermissions: 82,
       locationTypes: 6,
       roomTypes: 8,
       systemStatuses: 16,
@@ -214,7 +216,7 @@ describe("Seed nền 4A (runBaseSeed)", () => {
       hashMock
     );
 
-    expect(secondCounts.rolePermissions).toBe(66);
+    expect(secondCounts.rolePermissions).toBe(81);
     expect(rolePerms.has(`${fmRole.id}:${auditPerm.id}`)).toBe(false);
     expect(hashMock).toHaveBeenCalledTimes(1);
     expect(accounts.get(adminUser.id)!.password).toBe("hashed:UserChangedPass123!");

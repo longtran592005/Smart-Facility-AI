@@ -209,6 +209,11 @@ Chỉ làm giai đoạn được giao.
 - Chi phí bảo trì (`maintenance_costs.amount`) lưu bằng số nguyên `BIGINT` (đơn vị đồng VND, `CHECK >= 0`), tuyệt đối không dùng số thực dấu phẩy động.
 - Chính sách SLA (`sla_policies`) mặc định để trống/null cho đến khi quản trị viên cấu hình, không điền số bịa.
 
+## 17. Giai đoạn 3B: Phân phòng & mượn phòng
+- Chống trùng lịch ở tầng database bằng ràng buộc `EXCLUDE USING gist` (yêu cầu extension `btree_gist`) trên `room_allocations` (`status = 'CONFIRMED'`) và `allocation_assets` (`status = 'BORROWED'`).
+- Sức chứa phòng (`locations.capacity`) và tiết học (`class_periods`) mặc định để trống/null cho đến khi khảo sát và cấu hình, tuyệt đối không điền số bịa.
+- Mọi giờ phân phòng lưu UTC trong Postgres (`timestamptz`), tính lịch lặp và hiển thị theo múi giờ `Asia/Ho_Chi_Minh` bằng thư viện `luxon` đã ghim phiên bản, tuyệt đối không cộng/trừ 7 giờ thủ công.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

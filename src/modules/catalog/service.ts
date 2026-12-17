@@ -1,7 +1,7 @@
 import { recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 import { can, type AuthUserContext } from "@/modules/auth/service";
-import type { LocationTypeInput, RoomTypeInput, SystemStatusInput } from "./schema";
+import type { LocationTypeInput, RoomTemplateInput, RoomTypeInput, SystemStatusInput } from "./schema";
 
 async function assertCatalogManage(user: AuthUserContext) {
   const allowed = await can(user, "catalog.manage", null);
@@ -122,6 +122,7 @@ export async function upsertLocationType(user: AuthUserContext, input: LocationT
           code: input.code,
           name: input.name,
           levelOrder: input.levelOrder,
+          canBeRoot: input.canBeRoot,
           isActive: input.isActive,
         },
       });
@@ -161,6 +162,7 @@ export async function upsertLocationType(user: AuthUserContext, input: LocationT
         code: input.code,
         name: input.name,
         levelOrder: input.levelOrder,
+        canBeRoot: input.canBeRoot,
         isActive: input.isActive,
       },
     });
@@ -292,6 +294,156 @@ export async function upsertSystemStatus(user: AuthUserContext, input: SystemSta
         actorId: user.id,
         action: "UPDATE_SYSTEM_STATUS",
         entityType: "SYSTEM_STATUS",
+        entityId: updated.id,
+        beforeData: existing,
+        afterData: updated,
+      },
+      tx
+    );
+    return updated;
+  });
+}
+
+export async function listRoomTemplates(user: AuthUserContext) {
+  const [canRead, canManage] = await Promise.all([
+    can(user, "location.read", null),
+    can(user, "catalog.manage", null),
+  ]);
+
+  if (!canRead && !canManage) {
+    return { templates: [], roomTypes: [], assetCategories: [], canManage: false };
+  }
+
+  const [templates, roomTypes, assetCategories] = await Promise.all([
+    prisma.roomTemplate.findMany({
+      where: { organizationId: user.organizationId },
+      include: {
+        roomType: { select: { id: true, code: true, name: true } },
+        items: {
+          include: {
+            category: {
+              select: { id: true, code: true, name: true, trackingMode: true },
+            },
+          },
+          orderBy: { category: { name: "asc" } },
+        },
+      },
+      orderBy: { name: "asc" },
+    }),
+    prisma.roomType.findMany({
+      where: { organizationId: user.organizationId, isActive: true },
+      orderBy: { name: "asc" },
+      select: { id: true, code: true, name: true },
+    }),
+    prisma.assetCategory.findMany({
+      where: { organizationId: user.organizationId, isActive: true },
+      orderBy: { name: "asc" },
+      select: { id: true, code: true, name: true, trackingMode: true },
+    }),
+  ]);
+
+  return { templates, roomTypes, assetCategories, canManage };
+}
+
+export async function upsertRoomTemplate(user: AuthUserContext, input: RoomTemplateInput) {
+  await assertCatalogManage(user);
+
+  const uniqueCategoryIds = new Set(input.items.map((i) => i.categoryId));
+  if (uniqueCategoryIds.size !== input.items.length) {
+    throw new Error("Không được chọn trùng loại tài sản trong cùng một mẫu phòng.");
+  }
+
+  const roomType = await prisma.roomType.findFirst({
+    where: { id: input.roomTypeId, organizationId: user.organizationId, isActive: true },
+    select: { id: true },
+  });
+  if (!roomType) {
+    throw new Error("Loại phòng không tồn tại hoặc đã ngừng dùng.");
+  }
+
+  const validCats = await prisma.assetCategory.count({
+    where: {
+      organizationId: user.organizationId,
+      id: { in: Array.from(uniqueCategoryIds) },
+      isActive: true,
+    },
+  });
+  if (validCats !== uniqueCategoryIds.size) {
+    throw new Error("Có loại tài sản không hợp lệ hoặc đã ngừng dùng.");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    if (!input.id) {
+      const created = await tx.roomTemplate.create({
+        data: {
+          organizationId: user.organizationId,
+          roomTypeId: input.roomTypeId,
+          code: input.code,
+          name: input.name,
+          description: input.description ?? null,
+          isActive: input.isActive,
+          items: {
+            create: input.items.map((item) => ({
+              categoryId: item.categoryId,
+              defaultQuantity: item.defaultQuantity,
+              isEstimated: item.isEstimated,
+            })),
+          },
+        },
+        include: { items: true },
+      });
+
+      await recordAuditLog(
+        {
+          organizationId: user.organizationId,
+          actorId: user.id,
+          action: "CREATE_ROOM_TEMPLATE",
+          entityType: "ROOM_TEMPLATE",
+          entityId: created.id,
+          afterData: created,
+        },
+        tx
+      );
+      return created;
+    }
+
+    const existing = await tx.roomTemplate.findFirst({
+      where: { id: input.id, organizationId: user.organizationId },
+      include: { items: true },
+    });
+    if (!existing) {
+      throw new Error("Mẫu phòng không tồn tại.");
+    }
+
+    await tx.roomTemplateItem.deleteMany({
+      where: { templateId: existing.id, organizationId: user.organizationId },
+    });
+
+    const updated = await tx.roomTemplate.update({
+      where: { id: existing.id },
+      data: {
+        roomTypeId: input.roomTypeId,
+        code: input.code,
+        name: input.name,
+        description: input.description ?? null,
+        isActive: input.isActive,
+        items: {
+          create: input.items.map((item) => ({
+            categoryId: item.categoryId,
+            defaultQuantity: item.defaultQuantity,
+            isEstimated: item.isEstimated,
+          })),
+        },
+      },
+      include: { items: true },
+    });
+
+    await recordAuditLog(
+      {
+        organizationId: user.organizationId,
+        actorId: user.id,
+        action: "UPDATE_ROOM_TEMPLATE",
+        entityType: "ROOM_TEMPLATE",
         entityId: updated.id,
         beforeData: existing,
         afterData: updated,

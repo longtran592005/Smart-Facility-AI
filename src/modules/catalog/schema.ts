@@ -36,6 +36,7 @@ export const locationTypeInputSchema = z.object({
     .min(1, "Tên loại vị trí không được để trống")
     .max(120, "Tên loại vị trí tối đa 120 ký tự"),
   levelOrder: z.coerce.number().int().min(1, "Thứ tự cấp phải >= 1"),
+  canBeRoot: z.boolean().default(false),
   isActive: z.boolean().default(true),
 });
 
@@ -65,3 +66,30 @@ export const systemStatusInputSchema = z.object({
 });
 
 export type SystemStatusInput = z.infer<typeof systemStatusInputSchema>;
+
+export const roomTemplateItemInputSchema = z.object({
+  categoryId: z.string().trim().min(1, "Vui lòng chọn loại tài sản"),
+  defaultQuantity: z.coerce.number().int().min(1, "Số lượng mặc định phải >= 1"),
+  isEstimated: z.boolean().default(true),
+});
+
+export const roomTemplateInputSchema = z.object({
+  id: z.string().trim().min(1).optional(),
+  roomTypeId: z.string().trim().min(1, "Vui lòng chọn loại phòng"),
+  code: z
+    .string()
+    .trim()
+    .min(1, "Mã mẫu phòng không được để trống")
+    .max(50, "Mã mẫu phòng tối đa 50 ký tự"),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Tên mẫu phòng không được để trống")
+    .max(120, "Tên mẫu phòng tối đa 120 ký tự"),
+  description: z.string().trim().max(300).nullable().optional(),
+  isActive: z.boolean().default(true),
+  items: z.array(roomTemplateItemInputSchema).min(1, "Mẫu phòng cần ít nhất 1 dòng tài sản"),
+});
+
+export type RoomTemplateInput = z.infer<typeof roomTemplateInputSchema>;
+

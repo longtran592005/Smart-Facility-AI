@@ -64,17 +64,18 @@ async function main() {
         where: {
           organizationId_code: { organizationId: data.organizationId, code: data.code },
         },
-        update: { name: data.name, levelOrder: data.levelOrder },
+        update: { name: data.name, levelOrder: data.levelOrder, canBeRoot: data.canBeRoot },
         create: data,
       });
     },
     async upsertRoomType(data) {
-      await prisma.roomType.upsert({
+      return prisma.roomType.upsert({
         where: {
           organizationId_code: { organizationId: data.organizationId, code: data.code },
         },
         update: { name: data.name, defaultCapacity: data.defaultCapacity },
         create: data,
+        select: { id: true, code: true },
       });
     },
     async upsertSystemStatus(data) {
@@ -97,7 +98,7 @@ async function main() {
       });
     },
     async upsertAssetCategory(data) {
-      await prisma.assetCategory.upsert({
+      return prisma.assetCategory.upsert({
         where: {
           organizationId_code: { organizationId: data.organizationId, code: data.code },
         },
@@ -106,6 +107,33 @@ async function main() {
           trackingMode: data.trackingMode,
           codePattern: data.codePattern,
           attributeSchema: data.attributeSchema,
+        },
+        create: data,
+        select: { id: true, code: true },
+      });
+    },
+    async upsertRoomTemplate(data) {
+      return prisma.roomTemplate.upsert({
+        where: {
+          organizationId_code: { organizationId: data.organizationId, code: data.code },
+        },
+        update: {
+          roomTypeId: data.roomTypeId,
+          name: data.name,
+          description: data.description,
+        },
+        create: data,
+        select: { id: true, code: true },
+      });
+    },
+    async upsertRoomTemplateItem(data) {
+      await prisma.roomTemplateItem.upsert({
+        where: {
+          templateId_categoryId: { templateId: data.templateId, categoryId: data.categoryId },
+        },
+        update: {
+          defaultQuantity: data.defaultQuantity,
+          isEstimated: data.isEstimated,
         },
         create: data,
       });

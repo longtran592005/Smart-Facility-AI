@@ -4,6 +4,7 @@ import { recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 import {
   can,
+  createPrismaScopeStore,
   scopedLocationFilter,
   type AuthScopeStore,
   type AuthUserContext,
@@ -308,6 +309,7 @@ export interface ReparentNodeRecord {
   path: string;
   code: string;
   levelOrder: number;
+  canBeRoot: boolean;
 }
 
 export interface ReparentStore {
@@ -316,7 +318,7 @@ export interface ReparentStore {
 
 export interface ReparentTx {
   acquireOrgLock(organizationId: string): Promise<void>;
-  getMinLocationLevelOrder(organizationId: string): Promise<number>;
+  checkCanManage(locationId: string | null, user: AuthUserContext): Promise<boolean>;
   findLocation(id: string): Promise<ReparentNodeRecord | null>;
   findSiblingByCode(
     organizationId: string,
@@ -339,21 +341,18 @@ export interface ReparentTx {
 const prismaReparentStore: ReparentStore = {
   runInTransaction(fn) {
     return prisma.$transaction(async (tx) => {
+      const txScopeStore = createPrismaScopeStore(tx);
       const adapter: ReparentTx = {
         async acquireOrgLock(organizationId) {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`reparent:${organizationId}`}))`;
         },
-        async getMinLocationLevelOrder(organizationId) {
-          const agg = await tx.locationType.aggregate({
-            where: { organizationId, isActive: true },
-            _min: { levelOrder: true },
-          });
-          return agg._min.levelOrder ?? 1;
+        async checkCanManage(locationId, user) {
+          return can(user, "location.manage", locationId, txScopeStore);
         },
         async findLocation(id) {
           const row = await tx.location.findUnique({
             where: { id },
-            include: { locationType: { select: { levelOrder: true } } },
+            include: { locationType: { select: { levelOrder: true, canBeRoot: true } } },
           });
           if (!row) return null;
           return {
@@ -363,6 +362,7 @@ const prismaReparentStore: ReparentStore = {
             path: row.path,
             code: row.code,
             levelOrder: row.locationType.levelOrder,
+            canBeRoot: row.locationType.canBeRoot,
           };
         },
         async findSiblingByCode(organizationId, parentId, code, excludeId) {
@@ -421,18 +421,23 @@ export async function reparentLocation(
   input: ReparentLocationInput,
   deps?: { authStore?: AuthScopeStore; reparentStore?: ReparentStore }
 ): Promise<{ oldPath: string; newPath: string; updatedCount: number }> {
-  const canManageSource = await can(user, "location.manage", input.locationId, deps?.authStore);
-  const canManageTarget = await can(user, "location.manage", input.newParentId, deps?.authStore);
-
-  if (!canManageSource || !canManageTarget) {
-    throw new Error("Bạn không có quyền chuyển vị trí sang phạm vi đích này.");
-  }
-
   const store = deps?.reparentStore ?? prismaReparentStore;
 
   return store.runInTransaction(async (tx) => {
-    // Khóa tư vấn theo tổ chức để tuần tự hóa thao tác reparent, tránh deadlock và vòng lặp cây
+    // Khóa tư vấn theo tổ chức để tuần tự hóa thao tác reparent trước khi đọc & kiểm tra quyền
     await tx.acquireOrgLock(user.organizationId);
+
+    // Kiểm tra quyền can() bên trong transaction sau khi đã giữ khóa
+    const canManageSource = deps?.authStore
+      ? await can(user, "location.manage", input.locationId, deps.authStore)
+      : await tx.checkCanManage(input.locationId, user);
+    const canManageTarget = deps?.authStore
+      ? await can(user, "location.manage", input.newParentId, deps.authStore)
+      : await tx.checkCanManage(input.newParentId, user);
+
+    if (!canManageSource || !canManageTarget) {
+      throw new Error("Bạn không có quyền chuyển vị trí sang phạm vi đích này.");
+    }
 
     const node = await tx.findLocation(input.locationId);
     if (!node || node.organizationId !== user.organizationId) {
@@ -445,9 +450,7 @@ export async function reparentLocation(
 
     let newParentPath: string | null = null;
     if (input.newParentId === null) {
-      const minLevelOrder = await tx.getMinLocationLevelOrder(user.organizationId);
-      // Chỉ cho phép các loại vị trí cấp gốc (Tổ chức hoặc Cơ sở: levelOrder <= min + 1) nằm ở gốc
-      if (node.levelOrder > minLevelOrder + 1) {
+      if (!node.canBeRoot) {
         throw new Error("Loại vị trí này không được phép đặt ở cấp gốc.");
       }
     } else {

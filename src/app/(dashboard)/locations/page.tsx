@@ -17,7 +17,7 @@ export default async function LocationsPage() {
 
   const canManage = scope.pairs.some((pair) => pair.permissions.includes("location.manage"));
 
-  const [locations, locationTypes, roomTypes, statuses] = await Promise.all([
+  const [locations, locationTypes, roomTypes, statuses, roomTemplates] = await Promise.all([
     listLocationTree(user, {
       selectedLocationPath: selectedScope.selectedLocation?.path ?? null,
     }),
@@ -40,6 +40,22 @@ export default async function LocationsPage() {
       orderBy: { sortOrder: "asc" },
       select: { id: true, code: true, name: true, hidesFromScope: true },
     }),
+    prisma.roomTemplate.findMany({
+      where: { organizationId: user.organizationId, isActive: true },
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        items: {
+          select: {
+            categoryId: true,
+            defaultQuantity: true,
+            category: { select: { id: true, name: true, trackingMode: true } },
+          },
+        },
+      },
+    }),
   ]);
 
   return (
@@ -49,6 +65,7 @@ export default async function LocationsPage() {
         locationTypes={locationTypes}
         roomTypes={roomTypes}
         statuses={statuses}
+        roomTemplates={roomTemplates}
         canManage={canManage}
       />
     </div>

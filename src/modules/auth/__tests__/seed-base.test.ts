@@ -22,6 +22,7 @@ function createMemorySeedStore(): {
   const roomTypes = new Map<string, { id: string }>();
   const statuses = new Map<string, { id: string }>();
   const categories = new Map<string, { id: string }>();
+  const roomTemplates = new Map<string, { id: string }>();
   const users = new Map<string, { id: string; email: string }>();
   const accounts = new Map<string, { id: string; password: string }>();
   const userScopes = new Set<string>();
@@ -63,7 +64,11 @@ function createMemorySeedStore(): {
     },
     async upsertRoomType(data) {
       const key = `${data.organizationId}:${data.code}`;
-      if (!roomTypes.has(key)) roomTypes.set(key, { id: nextId("rt") });
+      const existing = roomTypes.get(key);
+      if (existing) return { id: existing.id, code: data.code };
+      const created = { id: nextId("rt") };
+      roomTypes.set(key, created);
+      return { id: created.id, code: data.code };
     },
     async upsertSystemStatus(data) {
       const key = `${data.organizationId}:${data.entityType}:${data.code}`;
@@ -71,8 +76,21 @@ function createMemorySeedStore(): {
     },
     async upsertAssetCategory(data) {
       const key = `${data.organizationId}:${data.code}`;
-      if (!categories.has(key)) categories.set(key, { id: nextId("cat") });
+      const existing = categories.get(key);
+      if (existing) return { id: existing.id, code: data.code };
+      const created = { id: nextId("cat") };
+      categories.set(key, created);
+      return { id: created.id, code: data.code };
     },
+    async upsertRoomTemplate(data) {
+      const key = `${data.organizationId}:${data.code}`;
+      const existing = roomTemplates.get(key);
+      if (existing) return { id: existing.id, code: data.code };
+      const created = { id: nextId("tpl") };
+      roomTemplates.set(key, created);
+      return { id: created.id, code: data.code };
+    },
+    async upsertRoomTemplateItem() {},
     async findUserByEmail(email) {
       return users.get(email) ?? null;
     },

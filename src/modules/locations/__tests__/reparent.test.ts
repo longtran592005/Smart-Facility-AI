@@ -12,10 +12,12 @@ interface MemLoc {
   path: string;
   status: string;
   levelOrder: number;
+  canBeRoot: boolean;
 }
 
 function createReparentTestStores(initialLocations: MemLoc[], managerScopeLocId: string | null) {
   const locations = initialLocations.map((l) => ({ ...l }));
+  const callOrder: string[] = [];
 
   const authStore: AuthScopeStore = {
     async findUserScopes(userId) {
@@ -65,10 +67,11 @@ function createReparentTestStores(initialLocations: MemLoc[], managerScopeLocId:
     async runInTransaction(fn) {
       return fn({
         async acquireOrgLock() {
-          // Bỏ qua advisory lock trong unit test bộ nhớ
+          callOrder.push("acquireOrgLock");
         },
-        async getMinLocationLevelOrder() {
-          return 1;
+        async checkCanManage() {
+          callOrder.push("checkCanManage");
+          return true;
         },
         async findLocation(id) {
           const l = locations.find((x) => x.id === id);
@@ -80,6 +83,7 @@ function createReparentTestStores(initialLocations: MemLoc[], managerScopeLocId:
                 path: l.path,
                 code: l.code,
                 levelOrder: l.levelOrder,
+                canBeRoot: l.canBeRoot,
               }
             : null;
         },
@@ -118,7 +122,7 @@ function createReparentTestStores(initialLocations: MemLoc[], managerScopeLocId:
     },
   };
 
-  return { locations, authStore, reparentStore };
+  return { locations, authStore, reparentStore, callOrder };
 }
 
 describe("Chuyển cha cây vị trí (reparentLocation)", () => {
@@ -136,6 +140,7 @@ describe("Chuyển cha cây vị trí (reparentLocation)", () => {
       path: "/toa_f/",
       status: "ACTIVE",
       levelOrder: 3,
+      canBeRoot: true,
     },
     {
       id: "t1",
@@ -146,6 +151,7 @@ describe("Chuyển cha cây vị trí (reparentLocation)", () => {
       path: "/toa_f/t1/",
       status: "ACTIVE",
       levelOrder: 4,
+      canBeRoot: false,
     },
     {
       id: "t2",
@@ -156,6 +162,7 @@ describe("Chuyển cha cây vị trí (reparentLocation)", () => {
       path: "/toa_f/t2/",
       status: "ACTIVE",
       levelOrder: 4,
+      canBeRoot: false,
     },
     {
       id: "lab",
@@ -166,6 +173,7 @@ describe("Chuyển cha cây vị trí (reparentLocation)", () => {
       path: "/toa_f/t1/lab/",
       status: "ACTIVE",
       levelOrder: 5,
+      canBeRoot: false,
     },
     {
       id: "zone_a",
@@ -176,6 +184,7 @@ describe("Chuyển cha cây vị trí (reparentLocation)", () => {
       path: "/toa_f/t1/lab/zone_a/",
       status: "ACTIVE",
       levelOrder: 6,
+      canBeRoot: false,
     },
     {
       id: "dup_room",
@@ -186,6 +195,7 @@ describe("Chuyển cha cây vị trí (reparentLocation)", () => {
       path: "/toa_f/t2/dup_room/",
       status: "ACTIVE",
       levelOrder: 5,
+      canBeRoot: false,
     },
     {
       id: "ktx_a",
@@ -196,6 +206,7 @@ describe("Chuyển cha cây vị trí (reparentLocation)", () => {
       path: "/ktx_a/",
       status: "ACTIVE",
       levelOrder: 3,
+      canBeRoot: true,
     },
   ];
 
@@ -274,7 +285,7 @@ describe("Chuyển cha cây vị trí (reparentLocation)", () => {
     ).rejects.toThrow(/không có quyền/);
   });
 
-  it("chuyển lên gốc (newParentId = null): kiểm tra quyền toàn tổ chức và level_order", async () => {
+  it("chuyển lên gốc (newParentId = null): kiểm tra quyền toàn tổ chức và location_types.can_be_root", async () => {
     const userOrgWide: AuthUserContext = { id: "user_f", organizationId: ORG, isActive: true };
     const { authStore: orgWideAuth, reparentStore: repStore } = createReparentTestStores(
       seedLocations,
@@ -291,7 +302,7 @@ describe("Chuyển cha cây vị trí (reparentLocation)", () => {
       )
     ).rejects.toThrow(/không có quyền/);
 
-    // Có quyền toàn tổ chức nhưng loại vị trí là Tầng (levelOrder = 4 > min + 1) -> bị từ chối
+    // Có quyền toàn tổ chức nhưng loại vị trí là Tầng (canBeRoot = false) -> bị từ chối
     await expect(
       reparentLocation(
         userOrgWide,
@@ -299,5 +310,14 @@ describe("Chuyển cha cây vị trí (reparentLocation)", () => {
         { authStore: orgWideAuth, reparentStore: repStore }
       )
     ).rejects.toThrow(/không được phép đặt ở cấp gốc/);
+  });
+
+  it("lấy khóa tư vấn (acquireOrgLock) TRƯỚC khi kiểm tra can() bên trong transaction", async () => {
+    const cleanSeed = seedLocations.filter((l) => l.id !== "dup_room");
+    const { reparentStore, callOrder } = createReparentTestStores(cleanSeed, "toa_f");
+
+    await reparentLocation(userToaF, { locationId: "lab", newParentId: "t2" }, { reparentStore });
+    expect(callOrder[0]).toBe("acquireOrgLock");
+    expect(callOrder[1]).toBe("checkCanManage");
   });
 });

@@ -47,13 +47,14 @@ export interface SeedBaseStore {
     code: string;
     name: string;
     levelOrder: number;
+    canBeRoot: boolean;
   }): Promise<void>;
   upsertRoomType(data: {
     organizationId: string;
     code: string;
     name: string;
     defaultCapacity: number | null;
-  }): Promise<void>;
+  }): Promise<{ id: string; code: string }>;
   upsertSystemStatus(data: {
     organizationId: string;
     entityType: string;
@@ -77,6 +78,20 @@ export interface SeedBaseStore {
       required: boolean;
       options?: string[];
     }>;
+  }): Promise<{ id: string; code: string }>;
+  upsertRoomTemplate(data: {
+    organizationId: string;
+    roomTypeId: string;
+    code: string;
+    name: string;
+    description: string;
+  }): Promise<{ id: string; code: string }>;
+  upsertRoomTemplateItem(data: {
+    organizationId: string;
+    templateId: string;
+    categoryId: string;
+    defaultQuantity: number;
+    isEstimated: boolean;
   }): Promise<void>;
   findUserByEmail(email: string): Promise<{ id: string } | null>;
   createAdminUserWithAccount(data: {
@@ -101,12 +116,12 @@ export interface SeedBaseStore {
 }
 
 export const BASE_LOCATION_TYPES = [
-  { code: "ORGANIZATION", name: "Tổ chức", levelOrder: 1 },
-  { code: "CAMPUS", name: "Cơ sở", levelOrder: 2 },
-  { code: "BUILDING", name: "Tòa nhà", levelOrder: 3 },
-  { code: "FLOOR", name: "Tầng", levelOrder: 4 },
-  { code: "ROOM", name: "Phòng", levelOrder: 5 },
-  { code: "ZONE", name: "Khu vực", levelOrder: 6 },
+  { code: "ORGANIZATION", name: "Tổ chức", levelOrder: 1, canBeRoot: true },
+  { code: "CAMPUS", name: "Cơ sở", levelOrder: 2, canBeRoot: true },
+  { code: "BUILDING", name: "Tòa nhà", levelOrder: 3, canBeRoot: false },
+  { code: "FLOOR", name: "Tầng", levelOrder: 4, canBeRoot: false },
+  { code: "ROOM", name: "Phòng", levelOrder: 5, canBeRoot: false },
+  { code: "ZONE", name: "Khu vực", levelOrder: 6, canBeRoot: false },
 ] as const;
 
 export const BASE_ROOM_TYPES = [
@@ -289,6 +304,35 @@ export const BASE_ASSET_CATEGORIES: Array<{
   { code: "LIGHT", name: "Đèn", trackingMode: "BULK", codePattern: null, attributeSchema: [] },
 ];
 
+export const BASE_ROOM_TEMPLATES = [
+  {
+    code: "STANDARD_CLASSROOM",
+    name: "Phòng học chuẩn",
+    roomTypeCode: "CLASSROOM",
+    description: "Mẫu phòng học lý thuyết chuẩn (giá trị mặc định chờ khảo sát thực tế)",
+    items: [
+      { categoryCode: "PROJECTOR", defaultQuantity: 1, isEstimated: true },
+      { categoryCode: "BOARD", defaultQuantity: 1, isEstimated: true },
+      { categoryCode: "AIR_CONDITIONER", defaultQuantity: 1, isEstimated: true },
+      { categoryCode: "FAN", defaultQuantity: 4, isEstimated: true },
+      { categoryCode: "LIGHT", defaultQuantity: 6, isEstimated: true },
+      { categoryCode: "DESK", defaultQuantity: 20, isEstimated: true },
+      { categoryCode: "CHAIR", defaultQuantity: 20, isEstimated: true },
+    ],
+  },
+  {
+    code: "COMPUTER_LAB",
+    name: "Phòng máy",
+    roomTypeCode: "COMPUTER_LAB",
+    description: "Mẫu phòng máy tính thực hành (số lượng máy cụ thể cấu hình khi sinh)",
+    items: [
+      { categoryCode: "PC", defaultQuantity: 1, isEstimated: true },
+      { categoryCode: "PROJECTOR", defaultQuantity: 1, isEstimated: true },
+      { categoryCode: "NETWORK_SWITCH", defaultQuantity: 1, isEstimated: true },
+    ],
+  },
+] as const;
+
 export async function runBaseSeed(
   store: SeedBaseStore,
   config: SeedBaseConfig,
@@ -363,17 +407,20 @@ export async function runBaseSeed(
       code: lt.code,
       name: lt.name,
       levelOrder: lt.levelOrder,
+      canBeRoot: lt.canBeRoot,
     });
   }
 
   // 5. RoomTypes
+  const roomTypeIdByCode = new Map<string, string>();
   for (const rt of BASE_ROOM_TYPES) {
-    await store.upsertRoomType({
+    const savedRt = await store.upsertRoomType({
       organizationId: org.id,
       code: rt.code,
       name: rt.name,
       defaultCapacity: rt.defaultCapacity,
     });
+    roomTypeIdByCode.set(savedRt.code, savedRt.id);
   }
 
   // 6. SystemStatuses
@@ -385,11 +432,37 @@ export async function runBaseSeed(
   }
 
   // 7. AssetCategories
+  const categoryIdByCode = new Map<string, string>();
   for (const cat of BASE_ASSET_CATEGORIES) {
-    await store.upsertAssetCategory({
+    const savedCat = await store.upsertAssetCategory({
       organizationId: org.id,
       ...cat,
     });
+    categoryIdByCode.set(savedCat.code, savedCat.id);
+  }
+
+  // 7b. RoomTemplates & RoomTemplateItems
+  for (const tplDef of BASE_ROOM_TEMPLATES) {
+    const roomTypeId = roomTypeIdByCode.get(tplDef.roomTypeCode);
+    if (!roomTypeId) continue;
+    const savedTpl = await store.upsertRoomTemplate({
+      organizationId: org.id,
+      roomTypeId,
+      code: tplDef.code,
+      name: tplDef.name,
+      description: tplDef.description,
+    });
+    for (const item of tplDef.items) {
+      const categoryId = categoryIdByCode.get(item.categoryCode);
+      if (!categoryId) continue;
+      await store.upsertRoomTemplateItem({
+        organizationId: org.id,
+        templateId: savedTpl.id,
+        categoryId,
+        defaultQuantity: item.defaultQuantity,
+        isEstimated: item.isEstimated,
+      });
+    }
   }
 
   // 8. Admin user (chỉ tạo mới nếu chưa tồn tại; không ghi đè mật khẩu cũ khi chạy lại)

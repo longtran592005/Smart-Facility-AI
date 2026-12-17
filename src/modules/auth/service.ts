@@ -71,82 +71,88 @@ export interface AuthScopeStore {
   >;
 }
 
-const prismaScopeStore: AuthScopeStore = {
-  async findUserScopes(userId, organizationId) {
-    return prisma.userScope.findMany({
-      where: { userId, organizationId },
-      select: {
-        role: {
-          select: {
-            id: true,
-            code: true,
-            name: true,
-            rolePermissions: {
-              select: {
-                permission: { select: { code: true } },
+export function createPrismaScopeStore(
+  db: Prisma.TransactionClient | typeof prisma = prisma
+): AuthScopeStore {
+  return {
+    async findUserScopes(userId, organizationId) {
+      return db.userScope.findMany({
+        where: { userId, organizationId },
+        select: {
+          role: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              rolePermissions: {
+                select: {
+                  permission: { select: { code: true } },
+                },
               },
             },
           },
-        },
-        location: {
-          select: {
-            id: true,
-            code: true,
-            name: true,
-            path: true,
-            status: true,
-            organizationId: true,
+          location: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              path: true,
+              status: true,
+              organizationId: true,
+            },
           },
         },
-      },
-    });
-  },
-  async findHiddenStatusCodes(organizationId) {
-    const rows = await prisma.systemStatus.findMany({
-      where: {
-        organizationId,
-        entityType: ENTITY_TYPE.LOCATION,
-        hidesFromScope: true,
-        isActive: true,
-      },
-      select: { code: true },
-    });
-    return rows.map((r) => r.code);
-  },
-  async findHiddenLocationPaths(organizationId, hiddenStatusCodes) {
-    if (hiddenStatusCodes.length === 0) {
-      return [];
-    }
-    const rows = await prisma.location.findMany({
-      where: {
-        organizationId,
-        status: { in: hiddenStatusCodes },
-      },
-      select: { path: true },
-    });
-    return rows.map((r) => r.path);
-  },
-  async findLocationById(locationId) {
-    return prisma.location.findUnique({
-      where: { id: locationId },
-      select: { id: true, organizationId: true, path: true, status: true },
-    });
-  },
-  async findLocationsByFilter(where) {
-    return prisma.location.findMany({
-      where,
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        path: true,
-        status: true,
-        parentId: true,
-      },
-      orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
-    });
-  },
-};
+      });
+    },
+    async findHiddenStatusCodes(organizationId) {
+      const rows = await db.systemStatus.findMany({
+        where: {
+          organizationId,
+          entityType: ENTITY_TYPE.LOCATION,
+          hidesFromScope: true,
+          isActive: true,
+        },
+        select: { code: true },
+      });
+      return rows.map((r) => r.code);
+    },
+    async findHiddenLocationPaths(organizationId, hiddenStatusCodes) {
+      if (hiddenStatusCodes.length === 0) {
+        return [];
+      }
+      const rows = await db.location.findMany({
+        where: {
+          organizationId,
+          status: { in: hiddenStatusCodes },
+        },
+        select: { path: true },
+      });
+      return rows.map((r) => r.path);
+    },
+    async findLocationById(locationId) {
+      return db.location.findUnique({
+        where: { id: locationId },
+        select: { id: true, organizationId: true, path: true, status: true },
+      });
+    },
+    async findLocationsByFilter(where) {
+      return db.location.findMany({
+        where,
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          path: true,
+          status: true,
+          parentId: true,
+        },
+        orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
+      });
+    },
+  };
+}
+
+const prismaScopeStore: AuthScopeStore = createPrismaScopeStore(prisma);
 
 function isPathUnderAnyPrefix(path: string, prefixes: string[]): boolean {
   return prefixes.some((prefix) => path.startsWith(prefix));

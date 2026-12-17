@@ -39,3 +39,39 @@ export const assetCategoryInputSchema = z.object({
 });
 
 export type AssetCategoryInput = z.infer<typeof assetCategoryInputSchema>;
+
+export const MAX_BATCH_ASSETS = 500;
+
+export const batchCreateAssetsSchema = z
+  .object({
+    locationId: z.string().trim().min(1, "Vui lòng chọn phòng đặt tài sản"),
+    categoryId: z.string().trim().min(1, "Vui lòng chọn loại tài sản"),
+    codePrefix: z
+      .string()
+      .trim()
+      .min(1, "Tiền tố mã tài sản không được để trống")
+      .max(40, "Tiền tố tối đa 40 ký tự"),
+    startNumber: z.coerce.number().int().min(1, "Số bắt đầu >= 1"),
+    endNumber: z.coerce.number().int().min(1, "Số kết thúc >= 1"),
+    numberPadding: z.coerce.number().int().min(1).max(4).default(1),
+    namePrefix: z
+      .string()
+      .trim()
+      .min(1, "Tên tài sản không được để trống")
+      .max(100, "Tên tài sản tối đa 100 ký tự"),
+    status: z.string().trim().min(1, "Vui lòng chọn trạng thái"),
+    notes: z.string().trim().max(300).nullable().optional(),
+    skipExisting: z.boolean().default(false),
+    attributesJson: z.record(z.string(), z.unknown()).default({}),
+  })
+  .refine((d) => d.endNumber >= d.startNumber, {
+    message: "Số kết thúc phải lớn hơn hoặc bằng số bắt đầu",
+    path: ["endNumber"],
+  })
+  .refine((d) => d.endNumber - d.startNumber + 1 <= MAX_BATCH_ASSETS, {
+    message: `Mỗi lần chỉ được sinh tối đa ${MAX_BATCH_ASSETS} mã tài sản`,
+    path: ["endNumber"],
+  });
+
+export type BatchCreateAssetsInput = z.infer<typeof batchCreateAssetsSchema>;
+

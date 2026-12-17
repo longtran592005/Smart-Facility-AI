@@ -2,7 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAuthenticatedUser } from "@/modules/auth/session";
-import { assetCategoryInputSchema } from "./schema";
+import {
+  batchCreateAssets,
+  previewBatchAssets,
+  type BatchAssetsPreview,
+  type BatchAssetsResult,
+} from "./batch-service";
+import { assetCategoryInputSchema, batchCreateAssetsSchema } from "./schema";
 import { upsertAssetCategory } from "./service";
 
 export interface AssetCategoryActionState {
@@ -46,5 +52,49 @@ export async function saveAssetCategoryAction(
     return { ok: true };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Không thể lưu loại tài sản." };
+  }
+}
+
+export interface BatchAssetsActionState {
+  preview?: BatchAssetsPreview;
+  result?: BatchAssetsResult;
+  error?: string;
+}
+
+export async function batchCreateAssetsAction(
+  _prev: BatchAssetsActionState,
+  formData: FormData
+): Promise<BatchAssetsActionState> {
+  const user = await requireAuthenticatedUser();
+  const intent = String(formData.get("intent") ?? "preview");
+
+  const parsed = batchCreateAssetsSchema.safeParse({
+    locationId: formData.get("locationId"),
+    categoryId: formData.get("categoryId"),
+    codePrefix: formData.get("codePrefix"),
+    startNumber: formData.get("startNumber"),
+    endNumber: formData.get("endNumber"),
+    numberPadding: formData.get("numberPadding") ?? 1,
+    namePrefix: formData.get("namePrefix"),
+    status: formData.get("status"),
+    notes: formData.get("notes") || null,
+    skipExisting: formData.get("skipExisting") === "on",
+    attributesJson: {},
+  });
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Dữ liệu sinh dải tài sản không hợp lệ." };
+  }
+
+  try {
+    if (intent === "preview") {
+      const preview = await previewBatchAssets(user, parsed.data);
+      return { preview };
+    }
+    const result = await batchCreateAssets(user, parsed.data);
+    revalidatePath("/assets");
+    return { result };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Không thể sinh dải tài sản." };
   }
 }

@@ -8,6 +8,7 @@ import {
   FolderTree,
   LayoutDashboard,
   Layers,
+  Monitor,
   ShieldCheck,
   Users,
   Boxes,
@@ -33,7 +34,9 @@ export function Sidebar({ onCloseMobile }: SidebarProps) {
       title: t("nav.catalog"),
       items: [
         { href: "/locations", label: t("nav.locations"), icon: FolderTree },
+        { href: "/assets", label: t("nav.assets"), icon: Monitor },
         { href: "/catalog", label: t("nav.catalogConfig"), icon: Layers },
+        { href: "/catalog/room-templates", label: t("nav.roomTemplates"), icon: Layers },
         { href: "/catalog/asset-categories", label: t("nav.assetCategories"), icon: Boxes },
       ],
     },

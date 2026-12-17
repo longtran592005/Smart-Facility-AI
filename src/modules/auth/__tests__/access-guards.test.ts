@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SYSTEM_PERMISSIONS } from "@/lib/permissions";
 import { assertNoPrivilegeEscalation, assertNotLastAdmin } from "../access-service";
@@ -257,5 +259,37 @@ describe("Kiểm tra bảo mật phân quyền (Chống leo thang, Quản trị 
     const valid = validateScopeSelection("toa_f", accessible);
     expect(valid.selectedLocationId).toBe("toa_f");
     expect(valid.selectedLocation?.code).toBe("TOA_F");
+  });
+
+  it("cấu trúc bảo vệ admin cuối: mọi hàm thay đổi admin ORG-WIDE đều gọi acquireAdminGuardLock trước assertNotLastAdmin", () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), "src/modules/auth/access-service.ts"),
+      "utf8"
+    );
+
+    const guardedFunctions = [
+      "setUserActive",
+      "removeUserScope",
+      "changeUserScopeRole",
+      "updateRolePermissions",
+    ];
+
+    for (const fnName of guardedFunctions) {
+      const start = source.indexOf(`export async function ${fnName}(`);
+      expect(start).toBeGreaterThan(-1);
+      const nextExport = source.indexOf("export async function ", start + 1);
+      const body = nextExport === -1 ? source.slice(start) : source.slice(start, nextExport);
+
+      const lockIdx = body.indexOf("await acquireAdminGuardLock(");
+      expect(lockIdx).toBeGreaterThan(-1);
+
+      if (fnName !== "updateRolePermissions") {
+        const checkIdx = body.indexOf("await assertNotLastAdmin(");
+        expect(checkIdx).toBeGreaterThan(lockIdx);
+      } else {
+        const sysCheckIdx = body.indexOf("if (role.isSystem");
+        expect(sysCheckIdx).toBeGreaterThan(lockIdx);
+      }
+    }
   });
 });

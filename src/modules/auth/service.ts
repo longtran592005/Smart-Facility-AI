@@ -1,11 +1,8 @@
+import { cache } from "react";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
-/**
- * Các trạng thái vị trí bị coi là ẩn/ngừng dùng.
- * Nhánh vị trí mang các trạng thái này không có hiệu lực phân quyền.
- */
-export const INACTIVE_LOCATION_STATUSES = ["HIDDEN", "INACTIVE"] as const;
+export const LOCATION_MANAGE_PERMISSION = "location.manage";
 
 export interface AuthUserContext {
   id: string;
@@ -30,7 +27,8 @@ export interface UserScopeResult {
   organizationId: string;
   isActive: boolean;
   pairs: ScopePair[];
-  inactiveBranchPaths: string[];
+  hiddenStatusCodes: string[];
+  hiddenBranchPaths: string[];
 }
 
 export interface AuthScopeStore {
@@ -55,7 +53,8 @@ export interface AuthScopeStore {
       } | null;
     }>
   >;
-  findInactiveLocationPaths(organizationId: string): Promise<string[]>;
+  findHiddenStatusCodes(organizationId: string): Promise<string[]>;
+  findHiddenLocationPaths(organizationId: string, hiddenStatusCodes: string[]): Promise<string[]>;
   findLocationById(
     locationId: string
   ): Promise<{ id: string; organizationId: string; path: string; status: string } | null>;
@@ -101,11 +100,26 @@ const prismaScopeStore: AuthScopeStore = {
       },
     });
   },
-  async findInactiveLocationPaths(organizationId) {
+  async findHiddenStatusCodes(organizationId) {
+    const rows = await prisma.systemStatus.findMany({
+      where: {
+        organizationId,
+        entityType: "LOCATION",
+        hidesFromScope: true,
+        isActive: true,
+      },
+      select: { code: true },
+    });
+    return rows.map((r) => r.code);
+  },
+  async findHiddenLocationPaths(organizationId, hiddenStatusCodes) {
+    if (hiddenStatusCodes.length === 0) {
+      return [];
+    }
     const rows = await prisma.location.findMany({
       where: {
         organizationId,
-        status: { in: [...INACTIVE_LOCATION_STATUSES] },
+        status: { in: hiddenStatusCodes },
       },
       select: { path: true },
     });
@@ -137,22 +151,9 @@ function isPathUnderAnyPrefix(path: string, prefixes: string[]): boolean {
   return prefixes.some((prefix) => path.startsWith(prefix));
 }
 
-function isInactiveStatus(status: string | null | undefined): boolean {
-  return (
-    status !== null &&
-    status !== undefined &&
-    (INACTIVE_LOCATION_STATUSES as readonly string[]).includes(status)
-  );
-}
-
-/**
- * Lấy danh sách các cặp (vai trò × phạm vi) còn hiệu lực của người dùng.
- * - Tài khoản isActive = false => trả về danh sách rỗng.
- * - Phạm vi gán ở node bị ẩn/ngừng dùng (hoặc nằm dưới node cha bị ẩn/ngừng dùng) bị loại bỏ.
- */
-export async function getUserScope(
+async function computeUserScope(
   user: AuthUserContext,
-  store: AuthScopeStore = prismaScopeStore
+  store: AuthScopeStore
 ): Promise<UserScopeResult> {
   if (!user.isActive) {
     return {
@@ -160,14 +161,20 @@ export async function getUserScope(
       organizationId: user.organizationId,
       isActive: false,
       pairs: [],
-      inactiveBranchPaths: [],
+      hiddenStatusCodes: [],
+      hiddenBranchPaths: [],
     };
   }
 
-  const [rawScopes, inactiveBranchPaths] = await Promise.all([
+  const [rawScopes, hiddenStatusCodes] = await Promise.all([
     store.findUserScopes(user.id, user.organizationId),
-    store.findInactiveLocationPaths(user.organizationId),
+    store.findHiddenStatusCodes(user.organizationId),
   ]);
+
+  const hiddenBranchPaths = await store.findHiddenLocationPaths(
+    user.organizationId,
+    hiddenStatusCodes
+  );
 
   const pairs: ScopePair[] = [];
 
@@ -177,8 +184,8 @@ export async function getUserScope(
         continue;
       }
       if (
-        isInactiveStatus(item.location.status) ||
-        isPathUnderAnyPrefix(item.location.path, inactiveBranchPaths)
+        hiddenStatusCodes.includes(item.location.status) ||
+        isPathUnderAnyPrefix(item.location.path, hiddenBranchPaths)
       ) {
         continue;
       }
@@ -202,21 +209,49 @@ export async function getUserScope(
     organizationId: user.organizationId,
     isActive: true,
     pairs,
-    inactiveBranchPaths,
+    hiddenStatusCodes,
+    hiddenBranchPaths,
   };
+}
+
+// Cache theo vòng đời một request React/Next.js để tránh truy vấn lặp DB giữa layout, page và can()
+const getUserScopeCached = cache(
+  async (userId: string, organizationId: string, isActive: boolean): Promise<UserScopeResult> => {
+    return computeUserScope({ id: userId, organizationId, isActive }, prismaScopeStore);
+  }
+);
+
+/**
+ * Lấy danh sách các cặp (vai trò × phạm vi) còn hiệu lực của người dùng.
+ * Trong cùng một request server, kết quả mặc định được cache qua React cache().
+ */
+export async function getUserScope(
+  user: AuthUserContext,
+  store?: AuthScopeStore
+): Promise<UserScopeResult> {
+  if (store) {
+    return computeUserScope(user, store);
+  }
+  return getUserScopeCached(user.id, user.organizationId, user.isActive);
+}
+
+export interface ScopedLocationFilterOptions {
+  includeHiddenForManage?: boolean;
 }
 
 /**
  * Tạo điều kiện lọc Prisma cho bảng `locations` theo phạm vi của người dùng.
- * - Tài khoản khóa hoặc không có cặp vai trò×phạm vi nào => `{ id: { in: [] } }` (không khớp bản ghi nào).
- * - Luôn giới hạn theo `organizationId` và loại trừ các nhánh bị ẩn/ngừng dùng.
+ * - Tài khoản khóa hoặc không có cặp vai trò×phạm vi nào => `{ id: { in: [] } }`.
+ * - Mặc định loại trừ các trạng thái có `hides_from_scope = true` và toàn bộ nhánh con của chúng.
+ * - Nếu `includeHiddenForManage = true`, các nhánh thuộc phạm vi có quyền `location.manage` vẫn thấy được node ẩn để bật lại.
  */
 export async function scopedLocationFilter(
   user: AuthUserContext,
-  storeOrScope: AuthScopeStore | UserScopeResult = prismaScopeStore
+  storeOrScope?: AuthScopeStore | UserScopeResult,
+  options?: ScopedLocationFilterOptions
 ): Promise<Prisma.LocationWhereInput> {
   const scope =
-    "pairs" in storeOrScope
+    storeOrScope && "pairs" in storeOrScope
       ? storeOrScope
       : await getUserScope(user, storeOrScope);
 
@@ -224,20 +259,59 @@ export async function scopedLocationFilter(
     return { id: { in: [] } };
   }
 
-  const inactiveExclusions: Prisma.LocationWhereInput[] = scope.inactiveBranchPaths.map(
-    (prefix) => ({
-      NOT: { path: { startsWith: prefix } },
-    })
-  );
+  const hiddenExclusions: Prisma.LocationWhereInput[] = scope.hiddenBranchPaths.map((prefix) => ({
+    NOT: { path: { startsWith: prefix } },
+  }));
+
+  const statusExclusion: Prisma.LocationWhereInput =
+    scope.hiddenStatusCodes.length > 0
+      ? { status: { notIn: scope.hiddenStatusCodes } }
+      : {};
+
+  const buildActiveScopeClause = (prefix: string | null): Prisma.LocationWhereInput => ({
+    organizationId: scope.organizationId,
+    ...statusExclusion,
+    ...(prefix ? { path: { startsWith: prefix } } : {}),
+    ...(hiddenExclusions.length > 0 ? { AND: hiddenExclusions } : {}),
+  });
+
+  if (options?.includeHiddenForManage) {
+    const managePairs = scope.pairs.filter((pair) =>
+      pair.permissions.includes(LOCATION_MANAGE_PERMISSION)
+    );
+    const nonManagePairs = scope.pairs.filter(
+      (pair) => !pair.permissions.includes(LOCATION_MANAGE_PERMISSION)
+    );
+
+    const clauses: Prisma.LocationWhereInput[] = [];
+
+    for (const pair of managePairs) {
+      clauses.push({
+        organizationId: scope.organizationId,
+        ...(pair.locationPath ? { path: { startsWith: pair.locationPath } } : {}),
+      });
+    }
+
+    if (nonManagePairs.some((p) => p.locationId === null)) {
+      clauses.push(buildActiveScopeClause(null));
+    } else {
+      for (const pair of nonManagePairs) {
+        if (pair.locationPath) {
+          clauses.push(buildActiveScopeClause(pair.locationPath));
+        }
+      }
+    }
+
+    if (clauses.length === 0) {
+      return { id: { in: [] } };
+    }
+
+    return clauses.length === 1 ? clauses[0] : { OR: clauses };
+  }
 
   const hasOrgWideScope = scope.pairs.some((pair) => pair.locationId === null);
-
   if (hasOrgWideScope) {
-    return {
-      organizationId: scope.organizationId,
-      status: { notIn: [...INACTIVE_LOCATION_STATUSES] },
-      ...(inactiveExclusions.length > 0 ? { AND: inactiveExclusions } : {}),
-    };
+    return buildActiveScopeClause(null);
   }
 
   const pathPrefixes = Array.from(
@@ -254,22 +328,23 @@ export async function scopedLocationFilter(
 
   return {
     organizationId: scope.organizationId,
-    status: { notIn: [...INACTIVE_LOCATION_STATUSES] },
+    ...statusExclusion,
     OR: pathPrefixes.map((prefix) => ({ path: { startsWith: prefix } })),
-    ...(inactiveExclusions.length > 0 ? { AND: inactiveExclusions } : {}),
+    ...(hiddenExclusions.length > 0 ? { AND: hiddenExclusions } : {}),
   };
 }
 
 /**
  * Kiểm tra quyền `permission` tại `locationId` (hoặc phạm vi toàn tổ chức nếu `locationId === null`).
- * - Mặc định từ chối (deny by default).
+ * - Dùng lại `getUserScope(user)` (đã được cache theo request khi dùng store mặc định).
  * - Không gộp chéo quyền của cặp (role, scope) này với phạm vi của cặp (role, scope) khác.
+ * - Với node bị ẩn/thuộc nhánh bị ẩn: chỉ cho phép khi `permission === "location.manage"` và có cặp hợp lệ bao phủ node đó.
  */
 export async function can(
   user: AuthUserContext,
   permission: string,
   locationId: string | null,
-  store: AuthScopeStore = prismaScopeStore
+  store?: AuthScopeStore
 ): Promise<boolean> {
   if (!user.isActive) {
     return false;
@@ -286,15 +361,16 @@ export async function can(
     );
   }
 
-  const target = await store.findLocationById(locationId);
+  const target = await (store ?? prismaScopeStore).findLocationById(locationId);
   if (!target || target.organizationId !== user.organizationId) {
     return false;
   }
 
-  if (
-    isInactiveStatus(target.status) ||
-    isPathUnderAnyPrefix(target.path, scope.inactiveBranchPaths)
-  ) {
+  const isTargetHidden =
+    scope.hiddenStatusCodes.includes(target.status) ||
+    isPathUnderAnyPrefix(target.path, scope.hiddenBranchPaths);
+
+  if (isTargetHidden && permission !== LOCATION_MANAGE_PERMISSION) {
     return false;
   }
 
@@ -315,8 +391,8 @@ export async function can(
  */
 export async function getAccessibleLocationsForSelector(
   user: AuthUserContext,
-  store: AuthScopeStore = prismaScopeStore
+  store?: AuthScopeStore
 ) {
   const filter = await scopedLocationFilter(user, store);
-  return store.findLocationsByFilter(filter);
+  return (store ?? prismaScopeStore).findLocationsByFilter(filter);
 }

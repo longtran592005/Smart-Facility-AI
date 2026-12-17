@@ -19,6 +19,14 @@ interface TestLocation {
   status: string;
 }
 
+interface TestSystemStatus {
+  organizationId: string;
+  entityType: string;
+  code: string;
+  hidesFromScope: boolean;
+  isActive: boolean;
+}
+
 interface TestRole {
   id: string;
   organizationId: string;
@@ -86,7 +94,8 @@ function matchesLocationWhere(loc: TestLocation, where: Prisma.LocationWhereInpu
 function createMemoryStore(
   locations: TestLocation[],
   roles: TestRole[],
-  userScopes: TestUserScope[]
+  userScopes: TestUserScope[],
+  systemStatuses: TestSystemStatus[]
 ): AuthScopeStore {
   return {
     async findUserScopes(userId, organizationId) {
@@ -119,12 +128,24 @@ function createMemoryStore(
           };
         });
     },
-    async findInactiveLocationPaths(organizationId) {
+    async findHiddenStatusCodes(organizationId) {
+      return systemStatuses
+        .filter(
+          (s) =>
+            s.organizationId === organizationId &&
+            s.entityType === "LOCATION" &&
+            s.hidesFromScope &&
+            s.isActive
+        )
+        .map((s) => s.code);
+    },
+    async findHiddenLocationPaths(organizationId, hiddenStatusCodes) {
+      if (hiddenStatusCodes.length === 0) {
+        return [];
+      }
       return locations
         .filter(
-          (l) =>
-            l.organizationId === organizationId &&
-            (l.status === "HIDDEN" || l.status === "INACTIVE")
+          (l) => l.organizationId === organizationId && hiddenStatusCodes.includes(l.status)
         )
         .map((l) => l.path);
     },
@@ -150,8 +171,31 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
   const ORG_TB = "org_tb";
   const ORG_OTHER = "org_other";
 
-  const locations: TestLocation[] = [
-    // Tòa F và các phòng con
+  const systemStatuses: TestSystemStatus[] = [
+    {
+      organizationId: ORG_TB,
+      entityType: "LOCATION",
+      code: "ACTIVE",
+      hidesFromScope: false,
+      isActive: true,
+    },
+    {
+      organizationId: ORG_TB,
+      entityType: "LOCATION",
+      code: "HIDDEN",
+      hidesFromScope: true,
+      isActive: true,
+    },
+    {
+      organizationId: ORG_TB,
+      entityType: "LOCATION",
+      code: "CUSTOM_ARCHIVED",
+      hidesFromScope: true,
+      isActive: true,
+    },
+  ];
+
+  const baseLocations: TestLocation[] = [
     {
       id: "toa_f",
       organizationId: ORG_TB,
@@ -197,7 +241,6 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
       path: "/toa_f/tang_3/f301/",
       status: "ACTIVE",
     },
-    // Node KTX-A ngoài Tòa F
     {
       id: "ktx_a",
       organizationId: ORG_TB,
@@ -216,7 +259,6 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
       path: "/ktx_a/ktx_a_101/",
       status: "ACTIVE",
     },
-    // Node có id là tiền tố của id khác: "abc" và "abcd"
     {
       id: "abc",
       organizationId: ORG_TB,
@@ -244,7 +286,6 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
       path: "/abcd/",
       status: "ACTIVE",
     },
-    // Nhánh bị ẩn / ngừng dùng
     {
       id: "nhanh_an",
       organizationId: ORG_TB,
@@ -252,7 +293,7 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
       code: "NHANH_AN",
       name: "Nhánh tạm ẩn",
       path: "/toa_f/nhanh_an/",
-      status: "HIDDEN",
+      status: "CUSTOM_ARCHIVED",
     },
     {
       id: "phong_trong_nhanh_an",
@@ -263,7 +304,6 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
       path: "/toa_f/nhanh_an/phong_trong_nhanh_an/",
       status: "ACTIVE",
     },
-    // Tổ chức khác
     {
       id: "other_loc",
       organizationId: ORG_OTHER,
@@ -281,7 +321,7 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
       organizationId: ORG_TB,
       code: "QUAN_LY",
       name: "Quản lý",
-      permissions: ["location.read", "location.write", "asset.write"],
+      permissions: ["location.read", "location.write", "location.manage", "asset.write"],
     },
     {
       id: "role_tech",
@@ -315,16 +355,13 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
   };
 
   const userScopes: TestUserScope[] = [
-    // A: QUẢN LÝ phạm vi Tòa F
     { userId: "user_a", organizationId: ORG_TB, roleId: "role_manager", locationId: "toa_f" },
-    // B: QUẢN LÝ phạm vi KTX-A
     { userId: "user_b", organizationId: ORG_TB, roleId: "role_manager", locationId: "ktx_a" },
-    // C: KỸ THUẬT phạm vi Tầng 2 Tòa F + XEM phạm vi toàn tổ chức
     { userId: "user_c", organizationId: ORG_TB, roleId: "role_tech", locationId: "tang_2" },
     { userId: "user_c", organizationId: ORG_TB, roleId: "role_viewer", locationId: null },
   ];
 
-  const store = createMemoryStore(locations, roles, userScopes);
+  const store = createMemoryStore(baseLocations, roles, userScopes, systemStatuses);
 
   it("1. A thấy mọi phòng con Tòa F, KHÔNG thấy KTX-A; B ngược lại", async () => {
     const locsA = await getAccessibleLocationsForSelector(userA, store);
@@ -347,9 +384,12 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
   });
 
   it("2. Node có id là tiền tố của id khác ('abc' và 'abcd') không bị lẫn phạm vi", async () => {
-    const prefixStore = createMemoryStore(locations, roles, [
-      { userId: "user_abc", organizationId: ORG_TB, roleId: "role_manager", locationId: "abc" },
-    ]);
+    const prefixStore = createMemoryStore(
+      baseLocations,
+      roles,
+      [{ userId: "user_abc", organizationId: ORG_TB, roleId: "role_manager", locationId: "abc" }],
+      systemStatuses
+    );
     const userAbc: AuthUserContext = { id: "user_abc", organizationId: ORG_TB, isActive: true };
 
     const accessible = await getAccessibleLocationsForSelector(userAbc, prefixStore);
@@ -359,14 +399,12 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
   });
 
   it("3. C: quyền ghi chỉ có ở Tầng 2, không có ở Tầng 3; quyền xem có ở mọi nơi (không gộp chéo)", async () => {
-    // Quyền ghi (asset.write) chỉ thuộc cặp (KY_THUAT, Tầng 2)
     expect(await can(userC, "asset.write", "tang_2", store)).toBe(true);
     expect(await can(userC, "asset.write", "f209", store)).toBe(true);
     expect(await can(userC, "asset.write", "tang_3", store)).toBe(false);
     expect(await can(userC, "asset.write", "f301", store)).toBe(false);
     expect(await can(userC, "asset.write", "ktx_a", store)).toBe(false);
 
-    // Quyền xem (location.read) thuộc cặp (XEM, toàn tổ chức)
     expect(await can(userC, "location.read", "f209", store)).toBe(true);
     expect(await can(userC, "location.read", "f301", store)).toBe(true);
     expect(await can(userC, "location.read", "ktx_a_101", store)).toBe(true);
@@ -404,30 +442,76 @@ describe("Phân quyền theo phạm vi (getUserScope, scopedLocationFilter, can)
     );
   });
 
-  it("8. Phạm vi gán ở node bị ẩn/ngừng dùng (hoặc dưới node cha bị ẩn) bị vô hiệu", async () => {
-    // A có quyền trên toàn Tòa F, nhưng nhánh nhanh_an bị HIDDEN => không thấy nhánh ẩn và phòng con
-    const locsA = await getAccessibleLocationsForSelector(userA, store);
-    const idsA = locsA.map((l) => l.id);
-    expect(idsA).not.toContain("nhanh_an");
-    expect(idsA).not.toContain("phong_trong_nhanh_an");
-    expect(await can(userA, "location.read", "nhanh_an", store)).toBe(false);
-    expect(await can(userA, "location.read", "phong_trong_nhanh_an", store)).toBe(false);
+  it("8a. Node có trạng thái hides_from_scope = true bị ẩn khỏi bộ chọn và quyền thường", async () => {
+    // C (có XEM toàn tổ chức, không có location.manage) không thấy nhánh CUSTOM_ARCHIVED
+    expect(await can(userC, "location.read", "nhanh_an", store)).toBe(false);
+    expect(await can(userC, "location.read", "phong_trong_nhanh_an", store)).toBe(false);
+    const locsC = await getAccessibleLocationsForSelector(userC, store);
+    expect(locsC.map((l) => l.id)).not.toContain("nhanh_an");
+    expect(locsC.map((l) => l.id)).not.toContain("phong_trong_nhanh_an");
 
-    // Người dùng được gán trực tiếp ở node con của nhánh bị ẩn cũng bị vô hiệu
-    const hiddenBranchStore = createMemoryStore(locations, roles, [
-      {
-        userId: "user_hidden",
-        organizationId: ORG_TB,
-        roleId: "role_manager",
-        locationId: "phong_trong_nhanh_an",
-      },
-    ]);
-    const userHidden: AuthUserContext = { id: "user_hidden", organizationId: ORG_TB, isActive: true };
-    const scopeHidden = await getUserScope(userHidden, hiddenBranchStore);
-    expect(scopeHidden.pairs).toEqual([]);
-    expect(await can(userHidden, "location.read", "phong_trong_nhanh_an", hiddenBranchStore)).toBe(
-      false
+    // Người dùng được gán trực tiếp ở node bị ẩn cũng không có hiệu lực
+    const hiddenScopeStore = createMemoryStore(
+      baseLocations,
+      roles,
+      [
+        {
+          userId: "user_hidden",
+          organizationId: ORG_TB,
+          roleId: "role_manager",
+          locationId: "phong_trong_nhanh_an",
+        },
+      ],
+      systemStatuses
     );
-    expect(await getAccessibleLocationsForSelector(userHidden, hiddenBranchStore)).toEqual([]);
+    const userHidden: AuthUserContext = { id: "user_hidden", organizationId: ORG_TB, isActive: true };
+    expect((await getUserScope(userHidden, hiddenScopeStore)).pairs).toEqual([]);
+    expect(
+      await can(userHidden, "location.manage", "phong_trong_nhanh_an", hiddenScopeStore)
+    ).toBe(false);
+  });
+
+  it("8b. Người có quyền location.manage trong phạm vi chứa node ẩn vẫn thấy và bật lại được", async () => {
+    // A có location.manage ở Tòa F (đang ACTIVE) => vẫn thao tác được location.manage trên nhanh_an
+    expect(await can(userA, "location.manage", "nhanh_an", store)).toBe(true);
+    expect(await can(userA, "location.manage", "phong_trong_nhanh_an", store)).toBe(true);
+    // Nhưng các quyền nghiệp vụ khác trên node ẩn vẫn bị từ chối
+    expect(await can(userA, "asset.write", "nhanh_an", store)).toBe(false);
+
+    // Bộ chọn phạm vi mặc định không hiện node ẩn, nhưng chế độ quản lý cây (includeHiddenForManage) thì hiện
+    const selectorA = await getAccessibleLocationsForSelector(userA, store);
+    expect(selectorA.map((l) => l.id)).not.toContain("nhanh_an");
+
+    const manageFilter = await scopedLocationFilter(userA, store, {
+      includeHiddenForManage: true,
+    });
+    const manageVisible = await store.findLocationsByFilter(manageFilter);
+    expect(manageVisible.map((l) => l.id)).toContain("nhanh_an");
+    expect(manageVisible.map((l) => l.id)).toContain("phong_trong_nhanh_an");
+
+    // B (chỉ có quyền ở KTX-A) không thấy node ẩn thuộc Tòa F kể cả với includeHiddenForManage
+    expect(await can(userB, "location.manage", "nhanh_an", store)).toBe(false);
+  });
+
+  it("9. Đổi cha (reparent) cập nhật path mới làm thay đổi phạm vi truy cập ngay lập tức", async () => {
+    // Mô phỏng f209 được chuyển cha từ Tòa F (/toa_f/tang_2/f209/) sang KTX-A (/ktx_a/f209/)
+    const reparentedLocations = baseLocations.map((loc) =>
+      loc.id === "f209" ? { ...loc, parentId: "ktx_a", path: "/ktx_a/f209/" } : loc
+    );
+    const reparentedStore = createMemoryStore(
+      reparentedLocations,
+      roles,
+      userScopes,
+      systemStatuses
+    );
+
+    // A (Tòa F) mất quyền với f209; B (KTX-A) có quyền với f209
+    expect(await can(userA, "location.read", "f209", reparentedStore)).toBe(false);
+    expect(await can(userB, "location.read", "f209", reparentedStore)).toBe(true);
+
+    const locsA = await getAccessibleLocationsForSelector(userA, reparentedStore);
+    const locsB = await getAccessibleLocationsForSelector(userB, reparentedStore);
+    expect(locsA.map((l) => l.id)).not.toContain("f209");
+    expect(locsB.map((l) => l.id)).toContain("f209");
   });
 });

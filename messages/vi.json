@@ -38,7 +38,7 @@
     "changePasswordSubtitle": "Cập nhật mật khẩu tài khoản của bạn",
     "mustChangeNotice": "Đây là lần đăng nhập đầu tiên hoặc mật khẩu đã được đặt lại. Vui lòng đổi mật khẩu để tiếp tục.",
     "currentPassword": "Mật khẩu hiện tại",
-    "newPassword": "Mật khẩu mới (tối thiểu 8 ký tự)",
+    "newPassword": "Mật khẩu mới (tối thiểu 10 ký tự)",
     "confirmPassword": "Xác nhận mật khẩu mới",
     "savePassword": "Cập nhật mật khẩu",
     "savingPassword": "Đang cập nhật..."

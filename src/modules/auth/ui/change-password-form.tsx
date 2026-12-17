@@ -72,7 +72,7 @@ export function ChangePasswordForm({ mustChangePassword }: ChangePasswordFormPro
               name="newPassword"
               type="password"
               required
-              minLength={8}
+              minLength={10}
               autoComplete="new-password"
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />
@@ -87,7 +87,7 @@ export function ChangePasswordForm({ mustChangePassword }: ChangePasswordFormPro
               name="confirmPassword"
               type="password"
               required
-              minLength={8}
+              minLength={10}
               autoComplete="new-password"
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />

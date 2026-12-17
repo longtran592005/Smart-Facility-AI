@@ -7,11 +7,16 @@ export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: "postgresql",
   }),
+  trustedOrigins: [
+    ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
+    ...(process.env.NEXT_PUBLIC_APP_URL ? [process.env.NEXT_PUBLIC_APP_URL] : []),
+    ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+  ],
   emailAndPassword: {
     enabled: true,
     // Tắt tự đăng ký công khai: tài khoản chỉ được tạo bởi quản trị viên hoặc seed
     disableSignUp: true,
-    minPasswordLength: 8,
+    minPasswordLength: 10,
   },
   user: {
     modelName: "User",

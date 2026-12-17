@@ -80,7 +80,7 @@ UI chỉ gọi service, không viết truy vấn database trực tiếp trong co
 - Không xóa cứng `users` và dữ liệu cấu hình: dùng `is_active = false`.
 - Trường `status` (`locations`, `assets`) lưu `code`, service BẮT BUỘC kiểm tra `code` tồn tại trong `system_statuses` đúng tổ chức và `entity_type`; có unit test.
 - `organization_id` BẤT BIẾN sau khi tạo, service không cho sửa.
-- Phạm vi gán ở node đã bị ẩn/ngừng dùng (`HIDDEN` / `INACTIVE`): nhánh bị ẩn/ngừng dùng không có hiệu lực phân quyền (`can()` trả về `false`, `scopedLocationFilter()` loại trừ node ẩn/ngừng dùng, và bộ chọn phạm vi chỉ hiển thị node đang hoạt động).
+- Phạm vi gán ở node đã bị ẩn/ngừng dùng (`hides_from_scope = true` trong `system_statuses`): nhánh bị ẩn/ngừng dùng không có hiệu lực phân quyền đối với người dùng thông thường (`can()` trả về `false`, `scopedLocationFilter()` loại trừ node ẩn/ngừng dùng, và bộ chọn phạm vi chỉ hiển thị node đang hoạt động). Riêng người dùng có quyền `location.manage` trên phạm vi bao phủ node bị ẩn đó (và node gốc của phạm vi không bị ẩn) vẫn thấy và thao tác được để bật/khôi phục lại node.
 - Tiêu chí "đạt" (áp dụng từ Giai đoạn 1 Bước 3 trở đi): `npm ci` + `npm run build` + `npm run lint` + `npm test` xanh trên máy sạch VÀ deployment Vercel xanh.
 
 ## 7. Dữ liệu thực tế đã biết về Tòa F (dùng cho seed)
@@ -170,3 +170,21 @@ Giai đoạn: 1 nền tảng → 2 QR/kiểm kê/báo hỏng/sơ đồ phòng m�
 import thời khóa biểu → 4 trợ lý chat → 5 dashboard, chấm điểm rủi ro → 6 mô hình ML,
 bất thường, Knapsack, Monte Carlo, A1, B1 → 7 thực nghiệm, triển khai thử, SUS.
 Chỉ làm giai đoạn được giao.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

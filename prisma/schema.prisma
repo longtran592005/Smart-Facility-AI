@@ -222,6 +222,7 @@ model SystemStatus {
   sortOrder      Int      @default(0) @map("sort_order")
   isActive       Boolean  @default(true) @map("is_active")
   isDefault      Boolean  @default(false) @map("is_default")
+  hidesFromScope Boolean  @default(false) @map("hides_from_scope")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
